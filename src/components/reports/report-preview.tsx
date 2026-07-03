@@ -3,6 +3,7 @@ import {
   Bot,
   Gauge,
   ListChecks,
+  LockKeyhole,
   MonitorCog,
   MousePointerClick,
   Search,
@@ -18,6 +19,7 @@ const icons = {
   ada: ShieldCheck,
   speed: Gauge,
   seo: Search,
+  security: LockKeyhole,
   other: TriangleAlert,
 };
 

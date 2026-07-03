@@ -4,6 +4,17 @@ import type { ScannerAdapter, ScannerFinding } from "@/lib/scanners/types";
 const PAGE_TIMEOUT_MS = 15000;
 const LINK_TIMEOUT_MS = 6000;
 const MAX_LINK_CHECKS = 12;
+const DKIM_SELECTORS = [
+  "default",
+  "google",
+  "selector1",
+  "selector2",
+  "k1",
+  "s1",
+  "s2",
+  "mail",
+  "smtp",
+] as const;
 
 type LinkCheck = {
   url: string;
@@ -57,10 +68,12 @@ export const functionalityScanner: ScannerAdapter = {
     const findings: ScannerFinding[] = [];
     const links = getLinks(html);
 
-    const [mxRecords, spfRecord, dmarcRecord] = await Promise.all([
+    const [mxRecords, spfRecord, dmarcRecord, dkimRecords, bimiRecord] = await Promise.all([
       getMxRecords(domain),
       getTxtRecord(domain, (record) => /^v=spf1\b/i.test(record)),
       getTxtRecord(`_dmarc.${domain}`, (record) => /^v=dmarc1\b/i.test(record)),
+      getDkimRecords(domain),
+      getTxtRecord(`default._bimi.${domain}`, (record) => /^v=BIMI1\b/i.test(record)),
     ]);
 
     const forms = getTags(html, "form");
@@ -105,6 +118,7 @@ export const functionalityScanner: ScannerAdapter = {
           { label: "Mail links", value: mailtoLinks.length },
           { label: "Phone links", value: telLinks.length },
           { label: "Internal links sampled", value: checkedLinks.length },
+          { label: "DKIM selectors confirmed", value: dkimRecords.length },
         ],
         examples: [
           ...contactForms.slice(0, 4).map(summarizeHtml),
@@ -286,6 +300,66 @@ export const functionalityScanner: ScannerAdapter = {
       });
     }
 
+    if (dkimRecords.length === 0) {
+      findings.push({
+        category: "FUNCTIONALITY",
+        severity: "LOW",
+        title: "DKIM was not confirmed with common selectors",
+        description:
+          "The scanner did not find DKIM TXT records using common selectors for this domain.",
+        impact:
+          "Missing or unconfirmed DKIM can weaken email authentication and make form notifications or client email more likely to be filtered.",
+        recommendation:
+          "Confirm the email provider's DKIM selector and publish the required DKIM TXT record. Some providers use custom selectors that public guessing cannot confirm.",
+        evidence: {
+          domain,
+          counts: [{ label: "Common DKIM selectors found", value: dkimRecords.length }],
+          examples: DKIM_SELECTORS.map((selector) => `${selector}._domainkey.${domain}`),
+        },
+        source: "functionality-baseline",
+      });
+    } else {
+      findings.push({
+        category: "FUNCTIONALITY",
+        severity: "INFO",
+        title: "DKIM record confirmed",
+        description: `${dkimRecords.length} common DKIM selector${dkimRecords.length === 1 ? "" : "s"} returned a TXT record.`,
+        impact:
+          "DKIM helps receiving mail servers verify that email was authorized by the domain owner.",
+        recommendation:
+          "Keep SPF, DKIM, and DMARC aligned when changing email providers, website form senders, or CRM tools.",
+        evidence: {
+          domain,
+          counts: [{ label: "DKIM selectors found", value: dkimRecords.length }],
+          examples: dkimRecords,
+        },
+        source: "functionality-baseline",
+      });
+    }
+
+    if (
+      dmarcRecord &&
+      /\bp=(quarantine|reject)\b/i.test(dmarcRecord) &&
+      !bimiRecord
+    ) {
+      findings.push({
+        category: "FUNCTIONALITY",
+        severity: "LOW",
+        title: "BIMI email brand record not detected",
+        description:
+          "The domain has a stronger DMARC policy, but the scanner did not find a default BIMI TXT record.",
+        impact:
+          "BIMI can help eligible brands show a verified logo in supported inboxes, improving email trust and recognition.",
+        recommendation:
+          "If email branding matters for the client, add BIMI after SPF, DKIM, DMARC, and logo/VMC requirements are confirmed.",
+        evidence: {
+          domain,
+          examples: [`Checked default._bimi.${domain}`],
+        },
+        source: "functionality-baseline",
+      });
+    }
+
     if (problematicForms.length > 0) {
       findings.push({
         category: "FUNCTIONALITY",
@@ -407,6 +481,19 @@ async function getTxtRecord(domain: string, predicate: (record: string) => boole
   } catch {
     return undefined;
   }
+}
+
+async function getDkimRecords(domain: string) {
+  const records = await Promise.all(
+    DKIM_SELECTORS.map(async (selector) => {
+      const host = `${selector}._domainkey.${domain}`;
+      const record = await getTxtRecord(host, (value) => /^v=DKIM1\b/i.test(value));
+
+      return record ? `${host}: ${record.slice(0, 120)}` : null;
+    }),
+  );
+
+  return records.filter((record): record is string => Boolean(record));
 }
 
 function getTags(html: string, tagName: string) {

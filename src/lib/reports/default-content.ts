@@ -6,8 +6,8 @@ export const reportSections = [
     status: "Review first",
     items: [
       "WordPress, PHP, plugin, and theme update checks",
-      "SSL, redirects, mixed content, and security header checks",
-      "Broken links, forms, tracking, and visible template issues",
+      "Legacy frontend library, page-builder, and visible template clues",
+      "SSL, redirects, mixed content, sensitive public files, and security header checks",
     ],
     why:
       "These updates protect the site, reduce support problems, and usually fix the issues clients notice first.",
@@ -19,6 +19,7 @@ export const reportSections = [
     status: "Revenue impact",
     items: [
       "Forms, phone links, email links, booking buttons, and high-value CTAs",
+      "Analytics, ad conversion, call tracking, and lead-event setup",
       "Broken or placeholder action links that can stop visitors from converting",
       "Email DNS readiness for form notifications and client communication",
     ],
@@ -72,11 +73,25 @@ export const reportSections = [
     status: "Visibility",
     items: [
       "Titles, descriptions, headings, canonicals, robots, sitemap, and schema",
+      "LocalBusiness schema, trust signals, stale content, and placeholder copy",
       "Indexing blockers and page quality signals",
       "Prioritized content and technical fixes",
     ],
     why:
       "SEO work helps search engines understand the site and gives clients a clearer path to more qualified traffic.",
+  },
+  {
+    key: "security",
+    label: "Security & Trust",
+    score: "Exposure",
+    status: "Risk review",
+    items: [
+      "Sensitive public files, mixed content, HTTPS, and security headers",
+      "SPF, DMARC, DKIM, BIMI, and email trust checks",
+      "Reputation and public blocklist signals",
+    ],
+    why:
+      "Security and trust checks give clients a clearer reason to update before a small public issue becomes a bigger credibility or support problem.",
   },
   {
     key: "other",

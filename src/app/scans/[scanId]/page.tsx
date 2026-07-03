@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   Download,
   ExternalLink,
@@ -151,6 +152,27 @@ type ClientUpdateDriver = {
   classes: string;
 };
 
+type JustificationFactor = {
+  label: string;
+  value: number;
+  detail: string;
+  classes: string;
+};
+
+type UpdateJustification = {
+  score: number;
+  label: string;
+  detail: string;
+  factors: JustificationFactor[];
+};
+
+type PreviewEmbedStatus = {
+  canEmbed: boolean;
+  reason: string;
+  detail: string;
+  header?: string;
+};
+
 type FailedUrlSummary = {
   id: string;
   url: string;
@@ -243,6 +265,7 @@ export default async function ScanReportPage({
   const websiteMetrics = getWebsiteMetrics(scan.findings);
   const previewUrl =
     scan.urls[0]?.finalUrl ?? scan.urls[0]?.normalizedUrl ?? scan.urls[0]?.url ?? "";
+  const previewEmbedStatus = await getPreviewEmbedStatus(previewUrl);
   const sectionRatings = categoryOrder.map((category) => {
     const findings = groupedFindings[category] ?? [];
 
@@ -257,6 +280,7 @@ export default async function ScanReportPage({
   const overallScore = getOverallScore(sectionRatings);
   const attentionSummary = getAttentionSummary(scan.findings);
   const clientDrivers = getClientUpdateDrivers(scan.findings);
+  const updateJustification = getUpdateJustification(scan.findings);
   const failedUrls = scan.urls
     .filter((url) => url.status === "FAILED")
     .map((url) => ({
@@ -284,10 +308,12 @@ export default async function ScanReportPage({
             urlCount={scan.urls.length}
             status={scan.status}
             previewUrl={previewUrl}
+            previewEmbedStatus={previewEmbedStatus}
             overallScore={overallScore}
             attentionSummary={attentionSummary}
             priorityFindings={priorityFindings}
             clientDrivers={clientDrivers}
+            updateJustification={updateJustification}
             isProcessing={isProcessing}
           />
           <RatingOverviewPanel ratings={sectionRatings} />
@@ -318,9 +344,10 @@ export default async function ScanReportPage({
 
           <div className="rounded-lg border border-white/10 bg-[#18212c] p-4 text-sm leading-6 text-slate-400">
             <span className="font-semibold text-white">Current scan depth: </span>
-            local baseline checks for website updates, SEO, ADA markup, speed
-            signals, security headers, robots, and sitemap. WAVE and PageSpeed
-            are the next provider adapters to turn on.
+            local baseline checks for website updates, conversion tracking, lead
+            actions, AI opportunities, ADA markup, speed signals, SEO, trust
+            signals, email DNS, sensitive files, security headers, robots, and
+            sitemap.
           </div>
 
           <SaveReportPanel scanId={scan.id} savedReports={savedReports} />
@@ -384,10 +411,12 @@ function ReportHero({
   urlCount,
   status,
   previewUrl,
+  previewEmbedStatus,
   overallScore,
   attentionSummary,
   priorityFindings,
   clientDrivers,
+  updateJustification,
   isProcessing,
 }: {
   projectName: string;
@@ -395,10 +424,12 @@ function ReportHero({
   urlCount: number;
   status: keyof typeof statusStyles;
   previewUrl: string;
+  previewEmbedStatus: PreviewEmbedStatus;
   overallScore: number;
   attentionSummary: Record<keyof typeof attentionConfig, number>;
   priorityFindings: ReportFinding[];
   clientDrivers: ClientUpdateDriver[];
+  updateJustification: UpdateJustification;
   isProcessing: boolean;
 }) {
   const topFinding = priorityFindings[0];
@@ -469,12 +500,14 @@ function ReportHero({
           ))}
         </div>
 
+        <UpdateJustificationPanel updateJustification={updateJustification} />
+
         {clientDrivers.length > 0 ? (
-          <div className="mt-5 rounded-lg border border-white/10 bg-slate-800/30 p-4">
-            <div className="text-sm font-semibold text-white">
-              Reasons to approve the update
-            </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <ReportAccordion
+            title="Reasons to approve the update"
+            meta={`${clientDrivers.length} reason${clientDrivers.length === 1 ? "" : "s"}`}
+          >
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {clientDrivers.map((driver) => (
                 <div key={driver.title} className={`rounded-lg border p-3 ${driver.classes}`}>
                   <div className="text-xs font-semibold uppercase tracking-wide opacity-75">
@@ -487,17 +520,20 @@ function ReportHero({
                 </div>
               ))}
             </div>
-          </div>
+          </ReportAccordion>
         ) : null}
 
-        <div className="mt-5 rounded-lg border border-white/10 bg-slate-800/30 p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <ListChecks className="h-4 w-4 text-emerald-300" />
-            Major issues to update first
-          </div>
-
+        <ReportAccordion
+          title="Major issues to update first"
+          icon={<ListChecks className="h-4 w-4 text-emerald-300" />}
+          meta={
+            priorityFindings.length > 0
+              ? `${priorityFindings.length} priority item${priorityFindings.length === 1 ? "" : "s"}`
+              : "No priority items"
+          }
+        >
           {priorityFindings.length > 0 ? (
-            <div className="mt-3 grid gap-3">
+            <div className="grid gap-3">
               {priorityFindings.map((finding) => (
                 <article
                   key={finding.id}
@@ -551,7 +587,7 @@ function ReportHero({
                 : "No high-priority issues were saved for this scan."}
             </div>
           )}
-        </div>
+        </ReportAccordion>
 
         {topFinding ? (
           <p className="mt-4 text-sm leading-6 text-slate-400">
@@ -564,6 +600,7 @@ function ReportHero({
 
       <WebsitePreviewPanel
         previewUrl={previewUrl}
+        previewEmbedStatus={previewEmbedStatus}
         previewExamples={previewExamples}
       />
     </div>
@@ -622,11 +659,90 @@ function ScanFailurePanel({
   );
 }
 
+function ReportAccordion({
+  title,
+  icon,
+  meta,
+  children,
+}: {
+  title: string;
+  icon?: ReactNode;
+  meta?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group mt-5 rounded-lg border border-white/10 bg-slate-800/30">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-4 marker:hidden [&::-webkit-details-marker]:hidden">
+        <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-white">
+          {icon}
+          <span className="truncate">{title}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {meta ? (
+            <span className="rounded-full border border-white/10 bg-[#202a36] px-2.5 py-1 text-xs font-semibold text-slate-300">
+              {meta}
+            </span>
+          ) : null}
+          <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+        </div>
+      </summary>
+      <div className="border-t border-white/10 p-4 pt-3">{children}</div>
+    </details>
+  );
+}
+
+function UpdateJustificationPanel({
+  updateJustification,
+}: {
+  updateJustification: UpdateJustification;
+}) {
+  return (
+    <div className="mt-5 rounded-lg border border-white/10 bg-slate-800/30 p-4">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-sm font-semibold text-white">
+            Update justification score
+          </div>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+            {updateJustification.detail}
+          </p>
+        </div>
+        <div className="shrink-0 rounded-lg border border-emerald-300/25 bg-emerald-300/10 px-4 py-3 text-center text-emerald-50">
+          <div className="text-2xl font-semibold">{updateJustification.score}</div>
+          <div className="text-xs font-semibold uppercase tracking-wide opacity-75">
+            {updateJustification.label}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {updateJustification.factors.map((factor) => (
+          <div key={factor.label} className={`rounded-lg border p-3 ${factor.classes}`}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-sm font-semibold text-white">{factor.label}</div>
+              <div className="text-sm font-semibold">{factor.value}/100</div>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-current"
+                style={{ width: `${factor.value}%` }}
+              />
+            </div>
+            <p className="mt-2 text-xs leading-5 opacity-85">{factor.detail}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function WebsitePreviewPanel({
   previewUrl,
+  previewEmbedStatus,
   previewExamples,
 }: {
   previewUrl: string;
+  previewEmbedStatus: PreviewEmbedStatus;
   previewExamples: string[];
 }) {
   if (!previewUrl) {
@@ -662,16 +778,47 @@ function WebsitePreviewPanel({
           <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
         </div>
-        <div className="relative">
-          <iframe
-            title="Scanned website preview"
-            src={previewUrl}
-            className="h-[330px] w-full bg-white"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            sandbox="allow-forms allow-popups allow-same-origin allow-scripts"
-          />
-          {previewExamples.length > 0 ? (
+        <div className="relative min-h-[330px]">
+          {previewEmbedStatus.canEmbed ? (
+            <iframe
+              title="Scanned website preview"
+              src={previewUrl}
+              className="h-[330px] w-full bg-white"
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              sandbox="allow-forms allow-popups allow-same-origin allow-scripts"
+            />
+          ) : (
+            <div className="flex min-h-[330px] flex-col justify-between bg-[linear-gradient(180deg,#f8fafc_0%,#dbeafe_100%)] p-5 text-slate-900">
+              <div>
+                <div className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white/80 px-3 py-2 text-sm font-semibold text-slate-900">
+                  <ShieldAlert className="h-4 w-4 text-amber-600" />
+                  Live preview blocked
+                </div>
+                <h3 className="mt-5 text-2xl font-semibold text-slate-950">
+                  This website does not allow embeds
+                </h3>
+                <p className="mt-3 text-sm leading-6 text-slate-700">
+                  {previewEmbedStatus.detail}
+                </p>
+                {previewEmbedStatus.header ? (
+                  <code className="mt-4 block rounded-lg border border-slate-300 bg-white/80 px-3 py-2 text-xs leading-5 text-slate-700">
+                    {previewEmbedStatus.header}
+                  </code>
+                ) : null}
+              </div>
+              <a
+                href={previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-5 inline-flex w-fit items-center gap-2 rounded-lg bg-slate-950 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+              >
+                Open live website
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            </div>
+          )}
+          {previewEmbedStatus.canEmbed && previewExamples.length > 0 ? (
             <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-white/20 bg-[#18212c]/95 p-3 shadow-lg shadow-slate-950/30">
               <div className="text-xs font-semibold uppercase tracking-wide text-cyan-200">
                 Examples from this scan
@@ -692,8 +839,9 @@ function WebsitePreviewPanel({
       </div>
 
       <p className="mt-3 text-xs leading-5 text-slate-400">
-        Some websites block embeds with security headers. The report findings still
-        remain available below.
+        {previewEmbedStatus.canEmbed
+          ? "Some websites block embeds with security headers. The report findings still remain available below."
+          : "The scan still works. Only the embedded live preview is blocked by the target website's browser security policy."}
       </p>
     </aside>
   );
@@ -1634,6 +1782,124 @@ function getPreviewExamples(findings: ReportFinding[]) {
   return Array.from(new Set([...evidenceExamples, ...findingExamples])).slice(0, 4);
 }
 
+async function getPreviewEmbedStatus(previewUrl: string): Promise<PreviewEmbedStatus> {
+  if (!previewUrl) {
+    return {
+      canEmbed: false,
+      reason: "No preview URL",
+      detail: "No website URL was available for the live preview.",
+    };
+  }
+
+  try {
+    const parsedUrl = new URL(previewUrl);
+
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      return {
+        canEmbed: false,
+        reason: "Unsupported preview URL",
+        detail: "Only HTTP and HTTPS websites can be shown in the preview area.",
+      };
+    }
+  } catch {
+    return {
+      canEmbed: false,
+      reason: "Invalid preview URL",
+      detail: "The saved website URL could not be parsed for the preview area.",
+    };
+  }
+
+  const headResponse = await fetchPreviewHeaders(previewUrl, "HEAD");
+  const response =
+    headResponse && headResponse.status !== 405
+      ? headResponse
+      : await fetchPreviewHeaders(previewUrl, "GET");
+
+  if (!response) {
+    return {
+      canEmbed: false,
+      reason: "Preview not verified",
+      detail:
+        "The report could not confirm this website allows embedded previews, so it is shown as an external link instead of a broken iframe.",
+    };
+  }
+
+  return getEmbedStatusFromHeaders(response.headers);
+}
+
+async function fetchPreviewHeaders(
+  previewUrl: string,
+  method: "HEAD" | "GET",
+): Promise<Response | null> {
+  try {
+    return await fetch(previewUrl, {
+      method,
+      redirect: "follow",
+      cache: "no-store",
+      signal: AbortSignal.timeout(3500),
+      headers: {
+        "user-agent": "WebsiteScannerBot/0.1",
+        ...(method === "GET" ? { range: "bytes=0-0" } : {}),
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+function getEmbedStatusFromHeaders(headers: Headers): PreviewEmbedStatus {
+  const xFrameOptions = headers.get("x-frame-options")?.trim();
+
+  if (xFrameOptions) {
+    return {
+      canEmbed: false,
+      reason: "X-Frame-Options",
+      detail:
+        "The target website sends an X-Frame-Options header. Browsers enforce this header and will not display the site inside another website.",
+      header: `X-Frame-Options: ${xFrameOptions}`,
+    };
+  }
+
+  const contentSecurityPolicy = headers.get("content-security-policy");
+  const frameAncestors = contentSecurityPolicy
+    ? getCspDirective(contentSecurityPolicy, "frame-ancestors")
+    : null;
+
+  if (frameAncestors && !allowsBroadFrameAncestors(frameAncestors)) {
+    return {
+      canEmbed: false,
+      reason: "CSP frame-ancestors",
+      detail:
+        "The target website sends a Content-Security-Policy frame-ancestors rule. Browsers use that rule to stop other sites from embedding it.",
+      header: `Content-Security-Policy: frame-ancestors ${frameAncestors}`,
+    };
+  }
+
+  return {
+    canEmbed: true,
+    reason: "Embeddable",
+    detail:
+      "No blocking X-Frame-Options or Content-Security-Policy frame-ancestors header was detected.",
+  };
+}
+
+function getCspDirective(policy: string, directiveName: string) {
+  const directive = policy
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) =>
+      part.toLowerCase().startsWith(`${directiveName.toLowerCase()} `),
+    );
+
+  return directive?.slice(directiveName.length).trim() ?? null;
+}
+
+function allowsBroadFrameAncestors(frameAncestors: string) {
+  const normalized = frameAncestors.toLowerCase();
+
+  return normalized.includes("*");
+}
+
 function getClientUpdateDrivers(findings: ReportFinding[]): ClientUpdateDriver[] {
   const highPriorityCount = findings.filter((finding) =>
     ["CRITICAL", "HIGH"].includes(finding.severity),
@@ -1648,6 +1914,14 @@ function getClientUpdateDrivers(findings: ReportFinding[]): ClientUpdateDriver[]
   const updateCount = countFindingsInCategory(findings, "WEBSITE_UPDATES");
   const functionalityCount = countFindingsInCategory(findings, "FUNCTIONALITY");
   const aiCount = countFindingsInCategory(findings, "AI_OPPORTUNITIES");
+  const trackingCount = countMatchingFindings(
+    findings,
+    /conversion|tracking|analytics|lead actions/i,
+  );
+  const credibilityCount = countMatchingFindings(
+    findings,
+    /trust signals|localbusiness|stale|placeholder|sensitive public files|dkim|bimi/i,
+  );
   const trustCount =
     countFindingsInCategory(findings, "ADA") +
     countFindingsInCategory(findings, "SEO") +
@@ -1682,6 +1956,15 @@ function getClientUpdateDrivers(findings: ReportFinding[]): ClientUpdateDriver[]
     });
   }
 
+  if (trackingCount > 0) {
+    drivers.push({
+      label: "Tracking",
+      title: "Show what leads are worth fixing",
+      detail: "Tracking findings connect the website update to measurable calls, forms, bookings, and ad conversions.",
+      classes: "border-sky-300/25 bg-sky-300/10 text-sky-100",
+    });
+  }
+
   if (aiCount > 0) {
     drivers.push({
       label: "Time",
@@ -1691,11 +1974,11 @@ function getClientUpdateDrivers(findings: ReportFinding[]): ClientUpdateDriver[]
     });
   }
 
-  if (trustCount > 0) {
+  if (credibilityCount > 0 || trustCount > 0) {
     drivers.push({
       label: "Trust",
-      title: "Improve search, speed, ADA, and credibility",
-      detail: "These updates help customers and search engines trust the site before they contact the business.",
+      title: "Improve credibility before visitors contact",
+      detail: "Trust, content freshness, local SEO, security, and ADA findings give clients clearer reasons to modernize.",
       classes: "border-emerald-300/25 bg-emerald-300/10 text-emerald-100",
     });
   }
@@ -1712,11 +1995,151 @@ function getClientUpdateDrivers(findings: ReportFinding[]): ClientUpdateDriver[]
   return drivers.slice(0, 4);
 }
 
+function getUpdateJustification(findings: ReportFinding[]): UpdateJustification {
+  const factors = [
+    buildJustificationFactor({
+      label: "Lost leads",
+      detail:
+        "Forms, phone links, booking paths, CTAs, and tracking gaps make missed inquiries easier to explain.",
+      classes: "border-cyan-300/25 bg-cyan-300/10 text-cyan-100",
+      findings: findings.filter(
+        (finding) =>
+          finding.category === "FUNCTIONALITY" &&
+          /form|phone|email|booking|lead|cta|action|conversion|tracking|analytics|broken/i.test(
+            `${finding.title} ${finding.description}`,
+          ),
+      ),
+    }),
+    buildJustificationFactor({
+      label: "Marketing waste",
+      detail:
+        "SEO, indexing, schema, sitemap, robots, and analytics findings help connect updates to traffic quality.",
+      classes: "border-sky-300/25 bg-sky-300/10 text-sky-100",
+      findings: findings.filter((finding) =>
+        ["SEO", "SPEED", "FUNCTIONALITY"].includes(finding.category) &&
+        /seo|title|description|heading|canonical|schema|localbusiness|robots|sitemap|noindex|conversion|tracking|analytics|speed|lighthouse|performance/i.test(
+          `${finding.title} ${finding.description}`,
+        ),
+      ),
+    }),
+    buildJustificationFactor({
+      label: "Compliance",
+      detail:
+        "ADA findings matter more when the scan also sees school, government, or public-service context.",
+      classes: "border-red-300/25 bg-red-300/10 text-red-100",
+      findings: findings.filter(
+        (finding) =>
+          finding.category === "ADA" &&
+          (finding.severity !== "INFO" ||
+            /public-sector|school|government|accessibility context/i.test(
+              finding.title,
+            )),
+      ),
+    }),
+    buildJustificationFactor({
+      label: "Trust risk",
+      detail:
+        "Security, trust-signal, stale-content, email-authentication, and reputation issues reduce confidence.",
+      classes: "border-emerald-300/25 bg-emerald-300/10 text-emerald-100",
+      findings: findings.filter(
+        (finding) =>
+          ["SECURITY", "SEO"].includes(finding.category) &&
+          /security|sensitive|trust|stale|placeholder|localbusiness|dkim|bimi|spf|dmarc|reputation|blocklist|mixed content/i.test(
+            `${finding.title} ${finding.description}`,
+          ),
+      ),
+    }),
+    buildJustificationFactor({
+      label: "Maintenance",
+      detail:
+        "CMS, plugin, theme, PHP, legacy library, and update findings show what should be verified in the refresh.",
+      classes: "border-amber-300/25 bg-amber-300/10 text-amber-100",
+      findings: findings.filter(
+        (finding) =>
+          finding.category === "WEBSITE_UPDATES" ||
+          /legacy frontend|wordpress|plugin|theme|php|update|maintenance/i.test(
+            `${finding.title} ${finding.description}`,
+          ),
+      ),
+    }),
+    buildJustificationFactor({
+      label: "Staff time",
+      detail:
+        "AI assistant, intake, FAQ, booking, and support findings turn the update into a time-saving project.",
+      classes: "border-violet-300/25 bg-violet-300/10 text-violet-100",
+      findings: findings.filter((finding) => finding.category === "AI_OPPORTUNITIES"),
+    }),
+  ];
+  const activeFactorCount = factors.filter((factor) => factor.value > 0).length;
+  const averageFactorScore =
+    factors.reduce((total, factor) => total + factor.value, 0) / factors.length;
+  const score = Math.min(
+    100,
+    Math.round(averageFactorScore + activeFactorCount * 4),
+  );
+
+  return {
+    score,
+    label:
+      score >= 75
+        ? "Strong case"
+        : score >= 45
+          ? "Moderate case"
+          : score > 0
+            ? "Light case"
+            : "Baseline",
+    detail:
+      score > 0
+        ? `${activeFactorCount} of ${factors.length} client-facing update reasons have evidence in this scan. Use these to explain why the website update matters now.`
+        : "No major sales-case signals were detected yet. Use the detailed findings below for a baseline review.",
+    factors,
+  };
+}
+
+function buildJustificationFactor({
+  label,
+  detail,
+  classes,
+  findings,
+}: {
+  label: string;
+  detail: string;
+  classes: string;
+  findings: ReportFinding[];
+}): JustificationFactor {
+  const value =
+    findings.length === 0
+      ? 0
+      : Math.min(
+          100,
+          findings.reduce(
+            (total, finding) => total + Math.max(8, severityWeight(finding.severity)),
+            0,
+          ),
+        );
+
+  return {
+    label,
+    value,
+    detail:
+      value > 0
+        ? `${findings.length} related signal${findings.length === 1 ? "" : "s"} found. ${detail}`
+        : `No strong signal found yet. ${detail}`,
+    classes: value > 0 ? classes : "border-white/10 bg-[#202a36] text-slate-300",
+  };
+}
+
 function countFindingsInCategory(
   findings: ReportFinding[],
   category: keyof typeof categoryLabels,
 ) {
   return findings.filter((finding) => finding.category === category).length;
+}
+
+function countMatchingFindings(findings: ReportFinding[], pattern: RegExp) {
+  return findings.filter((finding) =>
+    pattern.test(`${finding.title} ${finding.description}`),
+  ).length;
 }
 
 function getPublicAccessibilityContext(findings: ReportFinding[]) {

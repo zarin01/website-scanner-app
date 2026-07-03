@@ -3,6 +3,7 @@ import { FindingCategory, FindingSeverity } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db/prisma";
 import { functionalityScanner } from "@/lib/scanners/adapters/functionality";
 import { lighthouseScanner } from "@/lib/scanners/adapters/lighthouse";
+import { persuasionScanner } from "@/lib/scanners/adapters/persuasion";
 import { reputationScanner } from "@/lib/scanners/adapters/reputation";
 import { technicalScanner } from "@/lib/scanners/adapters/technical";
 import { waveAccessibilityScanner } from "@/lib/scanners/adapters/wave";
@@ -63,6 +64,7 @@ export async function processScan(scanId: string) {
       const scanners = [
         technicalScanner,
         functionalityScanner,
+        persuasionScanner,
         waveAccessibilityScanner,
         lighthouseScanner,
         reputationScanner,
