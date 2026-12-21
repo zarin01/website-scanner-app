@@ -16,7 +16,10 @@ import {
   SearchCode,
   ShieldAlert,
 } from "lucide-react";
+import { MaintenanceReviewPanel } from "@/components/reports/maintenance-review-panel";
 import { prisma } from "@/lib/db/prisma";
+import { getMaintenanceReview } from "@/lib/reports/maintenance-review";
+import { getScreenshotUrls, getToolLinks } from "@/lib/reports/review-assets";
 import {
   getScanFailurePresentation,
   sanitizeScanFailureText,
@@ -277,6 +280,7 @@ export default async function ScanReportPage({
   const previewUrl =
     scan.urls[0]?.finalUrl ?? scan.urls[0]?.normalizedUrl ?? scan.urls[0]?.url ?? "";
   const waveReportUrl = getWaveReportUrl(previewUrl);
+  const maintenanceReview = await getMaintenanceReview(scan.id);
   const previewEmbedStatus = await getPreviewEmbedStatus(previewUrl);
   const sectionRatings = categoryOrder.map((category) => {
     const findings = groupedFindings[category] ?? [];
@@ -354,6 +358,14 @@ export default async function ScanReportPage({
           ) : null}
 
           <ScanFailurePanel failedUrls={failedUrls} scanStatus={scan.status} />
+
+          <MaintenanceReviewPanel
+            scanId={scan.id}
+            review={maintenanceReview}
+            isProcessing={isProcessing}
+            screenshots={getScreenshotUrls(scan.findings)}
+            toolLinks={getToolLinks(scan.findings, previewUrl)}
+          />
 
           <WebsiteMetricsPanel metrics={websiteMetrics} />
 

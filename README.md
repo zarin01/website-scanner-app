@@ -32,13 +32,28 @@ npm run scan:worker
 
 ## Environment
 
-Copy `.env.example` to `.env` and add API keys when ready:
+Copy `.env.example` to `.env` and add API keys when ready. Every key is
+optional except `DATABASE_URL`; without a key the matching check falls back
+to the built-in Lighthouse/browser checks.
 
-- `DATABASE_URL`
-- `REDIS_URL`
-- `OPENAI_API_KEY`
-- `WAVE_API_KEY`
-- `PAGESPEED_API_KEY`
+- `DATABASE_URL` (required)
+- `ANTHROPIC_API_KEY`: AI-written Website Maintenance Review (otherwise a rule-based draft plus a "Copy AI prompt" button)
+- `GTMETRIX_API_KEY`: GTmetrix grade and report link
+- `WAVE_API_KEY`: WAVE ADA/WCAG results
+- `GOOGLE_SAFE_BROWSING_API_KEY`, `VIRUSTOTAL_API_KEY`: blocklist checks
+- `REDIS_URL`: background worker queue
+- `REPORT_AGENCY_NAME`: agency named in the review prompt
+
+## Maintenance review flow
+
+Enter a URL, and the scan runs speed (Lighthouse, GTmetrix), ADA (WAVE,
+Lighthouse), SEO, and a real-browser check (console errors, mobile layout,
+reCAPTCHA, cookie/privacy, SSL, screenshots). When it finishes, the report
+page shows the Website Maintenance Review following the agency criteria, and
+Download PDF renders `/scans/<id>/print` with Playwright. Screenshots are
+stored in `.data/screenshots`.
+
+Playwright needs its browser installed once: `npx playwright install chromium`.
 
 ## Commands
 

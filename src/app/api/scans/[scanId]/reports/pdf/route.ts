@@ -1,10 +1,13 @@
+import { chromium } from "playwright";
 import { prisma } from "@/lib/db/prisma";
 import { buildReportSnapshot, type ReportSnapshot } from "@/lib/reports/snapshot";
 
 export const runtime = "nodejs";
 
+export const maxDuration = 120;
+
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ scanId: string }> },
 ) {
   const { scanId } = await params;
@@ -30,16 +33,34 @@ export async function GET(
   }
 
   const snapshot = buildReportSnapshot(scan);
-  const pdf = buildSimplePdf(snapshot);
+  const pdf =
+    (await renderPrintPagePdf(new URL(request.url).origin, scanId).catch((error) => {
+      console.error("Print-page PDF failed; using the basic PDF instead.", error);
+      return null;
+    })) ?? buildSimplePdf(snapshot);
 
   return new Response(pdf, {
     headers: {
       "content-type": "application/pdf",
       "content-disposition": `attachment; filename="${safeFilename(
         snapshot.website,
-      )}-website-report.pdf"`,
+      )}-maintenance-review.pdf"`,
     },
   });
+}
+
+async function renderPrintPagePdf(origin: string, scanId: string) {
+  const browser = await chromium.launch();
+
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${origin}/scans/${scanId}/print`, { waitUntil: "networkidle", timeout: 60000 });
+    await page.emulateMedia({ media: "print" });
+    const pdf = await page.pdf({ format: "Letter", printBackground: true, preferCSSPageSize: true });
+    return new Uint8Array(pdf);
+  } finally {
+    await browser.close();
+  }
 }
 
 type PdfLine = {

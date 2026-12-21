@@ -1,7 +1,10 @@
 import { Prisma } from "@/generated/prisma/client";
 import { FindingCategory, FindingSeverity } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db/prisma";
+import { generateMaintenanceReview } from "@/lib/reports/maintenance-review";
+import { browserReviewScanner } from "@/lib/scanners/adapters/browser-review";
 import { functionalityScanner } from "@/lib/scanners/adapters/functionality";
+import { gtmetrixScanner } from "@/lib/scanners/adapters/gtmetrix";
 import { lighthouseScanner } from "@/lib/scanners/adapters/lighthouse";
 import { persuasionScanner } from "@/lib/scanners/adapters/persuasion";
 import { reputationScanner } from "@/lib/scanners/adapters/reputation";
@@ -67,6 +70,8 @@ export async function processScan(scanId: string) {
         persuasionScanner,
         waveAccessibilityScanner,
         lighthouseScanner,
+        gtmetrixScanner,
+        browserReviewScanner,
         reputationScanner,
       ];
       const scannerResults = await Promise.allSettled(
@@ -196,6 +201,12 @@ export async function processScan(scanId: string) {
   }
 
   const finalStatus = failedUrlCount === scan.urls.length ? "FAILED" : "COMPLETED";
+
+  if (finalStatus === "COMPLETED") {
+    await generateMaintenanceReview(scanId).catch((error) => {
+      console.error("Maintenance review could not be generated.", error);
+    });
+  }
 
   return prisma.scan.update({
     where: { id: scanId },
