@@ -35,7 +35,7 @@ export async function GET(
 
   const snapshot = buildReportSnapshot(scan);
   const pdf =
-    (await renderPrintPagePdf(new URL(request.url).origin, scanId).catch((error) => {
+    (await renderPrintPagePdf(getInternalOrigin(request), scanId).catch((error) => {
       console.error("Print-page PDF failed; using the basic PDF instead.", error);
       return null;
     })) ?? buildSimplePdf(snapshot);
@@ -272,4 +272,11 @@ function safeFilename(value: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
+}
+
+// The print page is loaded by a browser on this same server. Behind a proxy
+// (like Render's) request.url can say https://localhost:<port>, which fails,
+// so talk to the app directly over plain HTTP on its own port.
+function getInternalOrigin(request: Request) {
+  return process.env.PORT ? `http://127.0.0.1:${process.env.PORT}` : new URL(request.url).origin;
 }
