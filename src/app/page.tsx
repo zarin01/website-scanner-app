@@ -2,6 +2,7 @@ import { Accessibility, FileDown, Gauge, Search, Sparkles } from "lucide-react";
 import { RecentReviews } from "@/components/dashboard/recent-reviews";
 import { ScanLauncher } from "@/components/dashboard/scan-launcher";
 import { prisma } from "@/lib/db/prisma";
+import { failStaleScans } from "@/lib/scanners/stale-scans";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,7 @@ export default async function Home() {
 
 async function getRecentScans() {
   try {
+    await failStaleScans();
     const [scans, total] = await Promise.all([
       prisma.scan.findMany({
         orderBy: { createdAt: "desc" },

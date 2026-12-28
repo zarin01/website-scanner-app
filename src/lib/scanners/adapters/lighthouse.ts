@@ -24,28 +24,32 @@ const categoryMap = {
 export const lighthouseScanner: ScannerAdapter = {
   name: "lighthouse",
   async run({ url }) {
-    const chrome = await launch({
-      // Use the Chromium that Playwright installs, so hosts without Chrome
-      // (like Render) can still run Lighthouse. CHROME_PATH overrides it.
-      chromePath: process.env.CHROME_PATH || getPlaywrightChromiumPath(),
-      chromeFlags: ["--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
-    });
+    let lhr: LighthouseReport;
 
     try {
-      const result = await lighthouse(url, {
-        port: chrome.port,
-        logLevel: "error",
-        output: "json",
-        onlyCategories: Object.keys(categoryMap),
-        maxWaitForLoad: 45000,
-        maxWaitForFcp: 30000,
-      });
-
-      if (!result?.lhr) {
-        throw new Error("Lighthouse did not return a report.");
+      lhr = await getLighthouseReport(url);
+    } catch (error) {
+      if (error instanceof PageSpeedQuotaError) {
+        return [
+          {
+            category: "SPEED",
+            severity: "INFO",
+            title: "Lighthouse needs a PageSpeed API key",
+            description:
+              "On this server Lighthouse runs through Google's PageSpeed Insights API, which refused the request without an API key.",
+            impact: "Speed, accessibility, SEO, and best-practice scores from Lighthouse are missing from this report.",
+            recommendation:
+              "Add PAGESPEED_API_KEY (a free Google Cloud API key with the PageSpeed Insights API turned on) to the server's environment.",
+            evidence: { provider: "PageSpeed Insights", manualUrl: `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(url)}` },
+            source: "lighthouse",
+          },
+        ];
       }
 
-      const lhr = result.lhr;
+      throw error;
+    }
+
+    {
       const findings: ScannerFinding[] = [];
 
       Object.entries(categoryMap).forEach(([lighthouseCategory, findingCategory]) => {
@@ -104,8 +108,6 @@ export const lighthouseScanner: ScannerAdapter = {
       });
 
       return findings;
-    } finally {
-      await chrome.kill();
     }
   },
 };
@@ -231,6 +233,87 @@ function stripMarkdown(value: string) {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+class PageSpeedQuotaError extends Error {}
+
+type LighthouseReport = NonNullable<Awaited<ReturnType<typeof lighthouse>>>["lhr"];
+
+// Where Lighthouse runs. "pagespeed" asks Google's PageSpeed Insights API to
+// run it (no local Chrome, so it fits small servers like Render's 512 MB
+// plans). "local" runs Chrome on this machine. Default: pagespeed on Render.
+function getLighthouseMode() {
+  const mode = process.env.LIGHTHOUSE_MODE;
+
+  if (mode === "local" || mode === "pagespeed") {
+    return mode;
+  }
+
+  return process.env.RENDER ? "pagespeed" : "local";
+}
+
+async function getLighthouseReport(url: string): Promise<LighthouseReport> {
+  return getLighthouseMode() === "pagespeed" ? runPageSpeed(url) : runLocalLighthouse(url);
+}
+
+async function runPageSpeed(url: string): Promise<LighthouseReport> {
+  const params = new URLSearchParams({ url, strategy: "mobile" });
+
+  for (const category of ["performance", "accessibility", "seo", "best-practices"]) {
+    params.append("category", category);
+  }
+
+  if (process.env.PAGESPEED_API_KEY) {
+    params.set("key", process.env.PAGESPEED_API_KEY);
+  }
+
+  const response = await fetch(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${params}`, {
+    signal: AbortSignal.timeout(120_000),
+  });
+
+  if ((response.status === 429 || response.status === 403) && !process.env.PAGESPEED_API_KEY) {
+    throw new PageSpeedQuotaError();
+  }
+
+  if (!response.ok) {
+    throw new Error(`PageSpeed Insights API failed with ${response.status}`);
+  }
+
+  const data = (await response.json()) as { lighthouseResult?: LighthouseReport };
+
+  if (!data.lighthouseResult) {
+    throw new Error("PageSpeed Insights did not return a Lighthouse report.");
+  }
+
+  return data.lighthouseResult;
+}
+
+async function runLocalLighthouse(url: string): Promise<LighthouseReport> {
+  const chrome = await launch({
+    // Use the Chromium that Playwright installs, so hosts without Chrome can
+    // still run Lighthouse. CHROME_PATH overrides it.
+    chromePath: process.env.CHROME_PATH || getPlaywrightChromiumPath(),
+    chromeFlags: ["--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+  });
+
+  try {
+    const result = await lighthouse(url, {
+      port: chrome.port,
+      logLevel: "error",
+      output: "json",
+      onlyCategories: Object.keys(categoryMap),
+      maxWaitForLoad: 45000,
+      maxWaitForFcp: 30000,
+    });
+
+    if (!result?.lhr) {
+      throw new Error("Lighthouse did not return a report.");
+    }
+
+    return result.lhr;
+  } finally {
+    await chrome.kill();
+  }
 }
 
 function getPlaywrightChromiumPath() {

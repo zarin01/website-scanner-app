@@ -20,6 +20,7 @@ import { MaintenanceReviewPanel } from "@/components/reports/maintenance-review-
 import { ScanLoadingScreen } from "@/components/scans/scan-loading-screen";
 import { prisma } from "@/lib/db/prisma";
 import { withFindings } from "@/lib/storage/finding-archive";
+import { failStaleScans } from "@/lib/scanners/stale-scans";
 import { getMaintenanceReview } from "@/lib/reports/maintenance-review";
 import { getScreenshotUrls, getToolResults } from "@/lib/reports/review-assets";
 import { SectionHeading, ToolResultsPanel } from "@/components/reports/tool-results-panel";
@@ -204,6 +205,7 @@ export default async function ScanReportPage({
   params: Promise<{ scanId: string }>;
 }) {
   const { scanId } = await params;
+  await failStaleScans().catch(() => undefined);
   const scan = withFindings(await prisma.scan.findUnique({
     where: { id: scanId },
     include: {

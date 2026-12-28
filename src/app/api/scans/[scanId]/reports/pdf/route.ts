@@ -51,7 +51,7 @@ export async function GET(
 }
 
 async function renderPrintPagePdf(origin: string, scanId: string) {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
 
   try {
     const page = await browser.newPage();

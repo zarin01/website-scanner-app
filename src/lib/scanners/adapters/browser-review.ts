@@ -40,7 +40,7 @@ export const browserReviewScanner: ScannerAdapter = {
   name: SOURCE,
   async run({ scanId, url }) {
     const findings: ScannerFinding[] = [];
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
 
     try {
       const desktop = await browser.newContext({
