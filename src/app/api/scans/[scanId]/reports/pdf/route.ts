@@ -54,7 +54,12 @@ async function renderPrintPagePdf(origin: string, scanId: string) {
   const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
 
   try {
-    const page = await browser.newPage();
+    // The app may sit behind the team password (see src/proxy.ts).
+    const page = await browser.newPage(
+      process.env.APP_PASSWORD
+        ? { httpCredentials: { username: process.env.APP_USERNAME || "steck", password: process.env.APP_PASSWORD } }
+        : {},
+    );
     await page.goto(`${origin}/scans/${scanId}/print`, { waitUntil: "networkidle", timeout: 60000 });
     await page.emulateMedia({ media: "print" });
     const pdf = await page.pdf({ format: "Letter", printBackground: true, preferCSSPageSize: true });

@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/db/prisma";
 import { createScanRequest, SetupRequiredError } from "@/lib/scanners/service";
 import { scanRequestSchema } from "@/lib/validation/scan";
 import { applyRetentionPolicy } from "@/lib/storage/delete-scans";
@@ -19,6 +20,18 @@ export async function POST(request: Request) {
   }
 
   try {
+    const limit = Number(process.env.MAX_SCANS_PER_DAY || 50);
+    const recent = await prisma.scan.count({
+      where: { createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+    });
+
+    if (limit > 0 && recent >= limit) {
+      return Response.json(
+        { error: `The daily limit of ${limit} reviews has been reached. Try again tomorrow.` },
+        { status: 429 },
+      );
+    }
+
     const scan = await createScanRequest(parsed.data);
     applyRetentionPolicy().catch((error) => console.error("Review cleanup failed.", error));
 
