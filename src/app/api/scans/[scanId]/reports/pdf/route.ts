@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { withBrowser } from "@/lib/browser/shared-browser";
 import { prisma } from "@/lib/db/prisma";
 import { withFindings } from "@/lib/storage/finding-archive";
 import { buildReportSnapshot, type ReportSnapshot } from "@/lib/reports/snapshot";
@@ -51,9 +51,7 @@ export async function GET(
 }
 
 async function renderPrintPagePdf(origin: string, scanId: string) {
-  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
-
-  try {
+  return withBrowser(async (browser) => {
     // The app may sit behind the team password (see src/proxy.ts).
     const page = await browser.newPage(
       process.env.APP_PASSWORD
@@ -64,9 +62,7 @@ async function renderPrintPagePdf(origin: string, scanId: string) {
     await page.emulateMedia({ media: "print" });
     const pdf = await page.pdf({ format: "Letter", printBackground: true, preferCSSPageSize: true });
     return new Uint8Array(pdf);
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 type PdfLine = {

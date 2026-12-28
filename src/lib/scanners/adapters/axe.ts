@@ -1,15 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
-import { chromium } from "playwright";
+import { SKIP_MEDIA, withBrowser } from "@/lib/browser/shared-browser";
 import type { ScannerAdapter } from "@/lib/scanners/types";
 
 export const axeAccessibilityScanner: ScannerAdapter = {
   name: "axe-accessibility",
   async run({ url }) {
-    const browser = await chromium.launch();
-    const page = await browser.newPage();
-
-    try {
-      await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
+    return withBrowser(async (browser) => {
+      const page = await browser.newPage();
+      await page.route("**/*", SKIP_MEDIA);
+      await page.goto(url, { waitUntil: "load", timeout: 45000 });
+      await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
       const results = await new AxeBuilder({ page }).analyze();
 
       return results.violations.map((violation, index) => ({
@@ -31,8 +31,6 @@ export const axeAccessibilityScanner: ScannerAdapter = {
         source: "axe-core",
         sortOrder: index,
       }));
-    } finally {
-      await browser.close();
-    }
+    });
   },
 };

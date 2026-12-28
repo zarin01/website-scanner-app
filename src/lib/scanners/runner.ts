@@ -216,17 +216,13 @@ export async function processScan(scanId: string) {
 
   const finalStatus = failedUrlCount === scan.urls.length ? "FAILED" : "COMPLETED";
 
-  if (finalStatus === "COMPLETED") {
-    await generateMaintenanceReview(scanId).catch((error) => {
-      console.error("Maintenance review could not be generated.", error);
-    });
-  }
-
   await archiveScanFindings(scanId).catch((error) => {
     console.error("Findings could not be packed; keeping them as rows.", error);
   });
 
-  return prisma.scan.update({
+  // Show the report as soon as the checks are done; the written review is
+  // drafted afterwards and appears on the page when it's ready.
+  const finished = await prisma.scan.update({
     where: { id: scanId },
     data: {
       status: finalStatus,
@@ -238,6 +234,14 @@ export async function processScan(scanId: string) {
       },
     },
   });
+
+  if (finalStatus === "COMPLETED") {
+    await generateMaintenanceReview(scanId).catch((error) => {
+      console.error("Maintenance review could not be generated.", error);
+    });
+  }
+
+  return finished;
 }
 
 export function processScanInBackground(scanId: string) {

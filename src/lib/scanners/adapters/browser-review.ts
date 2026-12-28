@@ -1,5 +1,6 @@
 import tls from "node:tls";
-import { chromium, devices, type Page } from "playwright";
+import { devices, type Page } from "playwright";
+import { SKIP_MEDIA, withBrowser } from "@/lib/browser/shared-browser";
 import { getScreenshotKey, saveScreenshot } from "@/lib/storage/screenshots";
 import type { ScannerAdapter, ScannerFinding } from "@/lib/scanners/types";
 
@@ -40,9 +41,7 @@ export const browserReviewScanner: ScannerAdapter = {
   name: SOURCE,
   async run({ scanId, url }) {
     const findings: ScannerFinding[] = [];
-    const browser = await chromium.launch({ args: ["--disable-dev-shm-usage", "--disable-gpu"] });
-
-    try {
+    return withBrowser(async (browser) => {
       const desktop = await browser.newContext({
         viewport: { width: 1440, height: 900 },
         ignoreHTTPSErrors: true,
@@ -50,6 +49,7 @@ export const browserReviewScanner: ScannerAdapter = {
       // tsx/esbuild can wrap functions in a __name helper that does not exist in the page.
       await desktop.addInitScript("window.__name = (fn) => fn;");
       const page = await desktop.newPage();
+      await page.route("**/*", SKIP_MEDIA);
       const consoleErrors: string[] = [];
       const failedRequests: string[] = [];
 
@@ -82,6 +82,7 @@ export const browserReviewScanner: ScannerAdapter = {
       });
       await mobile.addInitScript("window.__name = (fn) => fn;");
       const mobilePage = await mobile.newPage();
+      await mobilePage.route("**/*", SKIP_MEDIA);
       await gotoSettled(mobilePage, url);
       const mobileSignals = await collectMobileSignals(mobilePage);
       const mobileKey = getScreenshotKey(scanId, url, "mobile");
@@ -257,9 +258,7 @@ export const browserReviewScanner: ScannerAdapter = {
       findings.push(...getCertificateFindings(url, certificate));
 
       return findings;
-    } finally {
-      await browser.close();
-    }
+    });
   },
 };
 

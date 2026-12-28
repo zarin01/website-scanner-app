@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleHelp, Rocket, XCircle } from "lucide-react";
 import type { MaintenanceReview, ReviewStatus } from "@/lib/reports/maintenance-review";
+import { ReviewPending } from "@/components/reports/review-pending";
 import { SectionHeading } from "@/components/reports/tool-results-panel";
 
 const statusStyles: Record<ReviewStatus, { label: string; classes: string; icon: typeof CheckCircle2 }> = {
@@ -18,8 +19,10 @@ const priorityClasses = {
 export function MaintenanceReviewPanel({
   review,
   screenshots,
+  reviewPending = false,
 }: {
   review: MaintenanceReview | null;
+  reviewPending?: boolean;
   screenshots: { desktop?: string; mobile?: string };
 }) {
   return (
@@ -34,7 +37,9 @@ export function MaintenanceReviewPanel({
         }
       />
 
-      {!review ? (
+      {!review && reviewPending ? (
+        <ReviewPending />
+      ) : !review ? (
         <p className="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-slate-600">
           No review yet. Use Regenerate review at the top to create one.
         </p>

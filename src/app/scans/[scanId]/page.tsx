@@ -380,7 +380,15 @@ export default async function ScanReportPage({
       <div className="mx-auto w-full max-w-7xl space-y-10 px-6 py-8">
         <ScanFailurePanel failedUrls={failedUrls} scanStatus={scan.status} />
         <ToolResultsPanel results={getToolResults(scan.findings, previewUrl)} />
-        <MaintenanceReviewPanel review={maintenanceReview} screenshots={screenshots} />
+        <MaintenanceReviewPanel
+          review={maintenanceReview}
+          screenshots={screenshots}
+          reviewPending={
+            !maintenanceReview &&
+            scan.status === "COMPLETED" &&
+            finishedRecently(scan.finishedAt ?? scan.createdAt)
+          }
+        />
         <LiveSitePreview previewUrl={previewUrl} embedStatus={previewEmbedStatus} screenshot={screenshots.desktop} />
 
         <section>
@@ -2975,4 +2983,10 @@ function shortUrl(value: string) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The written review is drafted after the checks finish; for a few minutes a
+// missing review means "still writing" rather than "failed".
+function finishedRecently(date: Date) {
+  return Date.now() - date.getTime() < 5 * 60 * 1000;
 }
