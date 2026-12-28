@@ -2,6 +2,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { FindingCategory, FindingSeverity } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db/prisma";
 import { generateMaintenanceReview } from "@/lib/reports/maintenance-review";
+import { clipText, compactEvidence } from "@/lib/storage/compact";
+import { archiveScanFindings } from "@/lib/storage/finding-archive";
 import { browserReviewScanner } from "@/lib/scanners/adapters/browser-review";
 import { functionalityScanner } from "@/lib/scanners/adapters/functionality";
 import { gtmetrixScanner } from "@/lib/scanners/adapters/gtmetrix";
@@ -74,8 +76,20 @@ export async function processScan(scanId: string) {
         browserReviewScanner,
         reputationScanner,
       ];
+      // The two scanners that open a browser run one after the other, so a
+      // small server (Render's free plan has 512 MB) never runs two at once.
+      const browserScanners = new Set([lighthouseScanner, browserReviewScanner]);
+      let browserQueue: Promise<unknown> = Promise.resolve();
       const scannerResults = await Promise.allSettled(
-        scanners.map((scanner) => scanner.run(scannerContext)),
+        scanners.map((scanner) => {
+          if (!browserScanners.has(scanner)) {
+            return scanner.run(scannerContext);
+          }
+
+          const run = browserQueue.then(() => scanner.run(scannerContext));
+          browserQueue = run.catch(() => undefined);
+          return run;
+        }),
       );
       const findings = scannerResults.flatMap((result, index) => {
         if (result.status === "fulfilled") {
@@ -140,10 +154,10 @@ export async function processScan(scanId: string) {
           category: normalizeFindingCategory(finding.category),
           severity: normalizeFindingSeverity(finding.severity),
           title: finding.title,
-          description: finding.description,
-          impact: finding.impact,
-          recommendation: finding.recommendation,
-          evidence: finding.evidence as Prisma.InputJsonValue | undefined,
+          description: clipText(finding.description) ?? "",
+          impact: clipText(finding.impact),
+          recommendation: clipText(finding.recommendation),
+          evidence: compactEvidence(finding.evidence) as Prisma.InputJsonValue | undefined,
           source: finding.source,
           sortOrder: finding.sortOrder ?? index,
         })),
@@ -207,6 +221,10 @@ export async function processScan(scanId: string) {
       console.error("Maintenance review could not be generated.", error);
     });
   }
+
+  await archiveScanFindings(scanId).catch((error) => {
+    console.error("Findings could not be packed; keeping them as rows.", error);
+  });
 
   return prisma.scan.update({
     where: { id: scanId },

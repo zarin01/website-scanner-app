@@ -4,14 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
-    "start": "next start",
+    "build": "prisma generate && PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium && next build",
+    "start": "prisma migrate deploy && PLAYWRIGHT_BROWSERS_PATH=0 next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "scan:worker": "tsx src/worker/scan-worker.ts",
+    "db:pack-reports": "tsx --env-file-if-exists=.env src/worker/pack-saved-reports.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

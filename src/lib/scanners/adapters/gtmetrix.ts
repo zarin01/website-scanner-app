@@ -121,7 +121,15 @@ function buildFindings(report: GtmetrixReport, reportUrl?: string): ScannerFindi
         provider: "GTmetrix",
         reportUrl,
         grade,
-        ...report,
+        // Only the numbers the report shows; the full GTmetrix payload stays in GTmetrix.
+        performance_score: report.performance_score,
+        structure_score: report.structure_score,
+        largest_contentful_paint: report.largest_contentful_paint,
+        total_blocking_time: report.total_blocking_time,
+        cumulative_layout_shift: report.cumulative_layout_shift,
+        fully_loaded_time: report.fully_loaded_time,
+        page_bytes: report.page_bytes,
+        page_requests: report.page_requests,
         counts: [
           { label: "Performance", value: report.performance_score ?? 0 },
           { label: "Structure", value: report.structure_score ?? 0 },

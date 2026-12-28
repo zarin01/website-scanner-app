@@ -131,6 +131,8 @@ model Scan {
   requestedUrls  Json
   config         Json?
   summary        Json?
+  /// Findings of a finished scan, packed into one compressed column to save space.
+  archivedFindings Json?
   startedAt      DateTime?
   finishedAt     DateTime?
   urls           ScannedUrl[]

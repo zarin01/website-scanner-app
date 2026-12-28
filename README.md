@@ -68,3 +68,11 @@ npm run scan:worker
 ```
 
 See `docs/architecture.md` for the scan/report structure.
+
+## Keeping the database small
+
+- When a scan finishes, its findings are packed into one compressed column (`Scan.archivedFindings`) and the per-finding rows are removed. A full report takes about 21 KB instead of about 68 KB. Pages unpack them, so reports look the same.
+- Evidence is trimmed before saving (long lists cut to 10 items, long text clipped).
+- Delete a review from the trash icon on the home page or the report page, or use "Clean up" to delete reviews older than 30, 90, or 180 days. Deleting also removes the review's screenshots.
+- Optional: set `REVIEW_RETENTION_DAYS` to delete older reviews automatically whenever a new review starts.
+- Reports saved before packing existed can be packed with `npm run db:pack-reports`.

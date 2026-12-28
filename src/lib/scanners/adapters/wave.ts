@@ -1,4 +1,4 @@
-import type { ScannerAdapter } from "@/lib/scanners/types";
+import type { ScannerAdapter, ScannerFinding } from "@/lib/scanners/types";
 
 type WaveSummary = {
   categories?: Record<
@@ -51,8 +51,28 @@ export const waveAccessibilityScanner: ScannerAdapter = {
 
     const data = (await response.json()) as WaveSummary;
     const categories = data.categories ?? {};
+    const summaryCounts = Object.fromEntries(
+      Object.entries(categories).map(([key, value]) => [key, Number(value.count ?? 0)]),
+    );
+    const summary = {
+      category: "ADA",
+      severity: "INFO",
+      title: "WAVE summary",
+      description: `WAVE found ${summaryCounts.error ?? 0} errors, ${summaryCounts.contrast ?? 0} contrast errors, and ${
+        summaryCounts.alert ?? 0
+      } alerts on this page.`,
+      impact: "WAVE is the accessibility report clients and auditors recognize.",
+      recommendation: "Fix errors and contrast errors first, then review alerts.",
+      evidence: {
+        provider: "WAVE",
+        summary: summaryCounts,
+        reportUrl: `https://wave.webaim.org/report#/${encodeURIComponent(url)}`,
+      },
+      source: "wave-api",
+      sortOrder: -1,
+    } satisfies ScannerFinding;
 
-    return Object.entries(categories)
+    const detailFindings: ScannerFinding[] = Object.entries(categories)
       .filter(([, value]) => Number(value.count ?? 0) > 0)
       .flatMap(([key, value], categoryIndex) => {
         const items = Object.entries(value.items ?? {}).filter(
@@ -112,6 +132,8 @@ export const waveAccessibilityScanner: ScannerAdapter = {
           sortOrder: categoryIndex * 100 + itemIndex,
         }));
       });
+
+    return [summary, ...detailFindings];
   },
 };
 

@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { withFindings } from "@/lib/storage/finding-archive";
 import { readScreenshot } from "@/lib/storage/screenshots";
 
 export const MAINTENANCE_REVIEW_TITLE = "Website Maintenance Review";
@@ -95,13 +96,13 @@ export const REVIEW_CRITERIA: { title: string; criteria: CriterionDefinition[] }
 type ScanForReview = Prisma.ScanGetPayload<{ include: { urls: true; findings: true } }>;
 
 export async function generateMaintenanceReview(scanId: string) {
-  const scan = await prisma.scan.findUnique({
+  const scan = withFindings(await prisma.scan.findUnique({
     where: { id: scanId },
     include: {
       urls: { orderBy: { createdAt: "asc" } },
       findings: { orderBy: [{ category: "asc" }, { severity: "desc" }, { sortOrder: "asc" }] },
     },
-  });
+  }));
 
   if (!scan) {
     throw new Error(`Scan ${scanId} was not found.`);

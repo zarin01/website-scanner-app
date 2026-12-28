@@ -1,225 +1,137 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Globe2, Layers3, Loader2, Play, Settings2 } from "lucide-react";
+import { ArrowRight, ChevronDown, Loader2 } from "lucide-react";
 
 type ScanResponse = {
-  scan?: {
-    id: string;
-    status: string;
-    queuedUrlCount: number;
-    workerQueued: boolean;
-  };
+  scan?: { id: string };
   error?: string;
   setupRequired?: boolean;
 };
 
 export function ScanLauncher() {
   const router = useRouter();
-  const [urls, setUrls] = useState("");
-  const [projectName, setProjectName] = useState("");
+  const [url, setUrl] = useState("");
+  const [extraUrls, setExtraUrls] = useState("");
   const [clientName, setClientName] = useState("");
   const [includeSubpages, setIncludeSubpages] = useState(false);
-  const [maxPages, setMaxPages] = useState(25);
+  const [showOptions, setShowOptions] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [result, setResult] = useState<ScanResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function submitScan(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
-    setResult(null);
+    setError(null);
 
     try {
       const response = await fetch("/api/scans", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          urls,
-          projectName: projectName || undefined,
+          urls: [url, extraUrls].filter(Boolean).join("\n"),
           clientName: clientName || undefined,
+          projectName: clientName ? `${clientName} maintenance review` : undefined,
           includeSubpages,
-          maxPages,
         }),
       });
+      const result = (await response.json()) as ScanResponse;
 
-      const nextResult = (await response.json()) as ScanResponse;
-      setResult(nextResult);
-
-      if (nextResult.scan?.id) {
-        router.push(`/scans/${nextResult.scan.id}`);
+      if (result.scan?.id) {
+        router.push(`/scans/${result.scan.id}`);
+        return;
       }
+
+      setError(
+        result.setupRequired
+          ? "The app can't reach its database right now, so the review can't start."
+          : (result.error ?? "The review could not be started."),
+      );
     } catch {
-      setResult({ error: "Scan request failed." });
-    } finally {
-      setIsSubmitting(false);
+      setError("The review could not be started.");
     }
+
+    setIsSubmitting(false);
   }
 
   return (
-    <form
-      onSubmit={submitScan}
-      aria-busy={isSubmitting}
-      className="relative overflow-hidden rounded-lg border border-white/10 bg-[#1a2330]/95 p-5 shadow-2xl shadow-slate-950/25 backdrop-blur sm:p-6"
-    >
-      {isSubmitting ? (
-        <div className="absolute inset-x-0 top-0 h-1 bg-emerald-400/15">
-          <div className="h-full w-1/2 animate-pulse rounded-r-full bg-emerald-300" />
-        </div>
-      ) : null}
-
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-400 text-slate-950">
-            <Globe2 className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold text-white">Scan a Website</h2>
-            <p className="mt-1 text-sm leading-6 text-slate-400">
-              Paste one URL or a batch list. Each line or comma becomes a scan.
-            </p>
-          </div>
-        </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300">
-          <Settings2 className="h-5 w-5" aria-hidden="true" />
-        </div>
-      </div>
-
-      <label className="mt-6 block text-sm font-medium text-slate-200" htmlFor="urls">
-        Website URL or URL list
+    <form onSubmit={submitScan} aria-busy={isSubmitting} className="w-full max-w-2xl">
+      <label htmlFor="url" className="sr-only">
+        Website address
       </label>
-      <textarea
-        id="urls"
-        value={urls}
-        onChange={(event) => setUrls(event.target.value)}
-        placeholder={"example.com\nclientsite.com/about\nclientsite.com/contact"}
-        disabled={isSubmitting}
-        className="mt-2 min-h-40 w-full rounded-lg border border-emerald-300/30 bg-[#111820] px-4 py-4 text-base text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-300 focus:ring-4 focus:ring-emerald-400/15 disabled:cursor-wait disabled:border-emerald-300/20 disabled:text-slate-400"
-        required
-      />
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div>
-          <label
-            className="block text-sm font-medium text-slate-300"
-            htmlFor="projectName"
-          >
-            Project
-          </label>
-          <input
-            id="projectName"
-            value={projectName}
-            onChange={(event) => setProjectName(event.target.value)}
-            placeholder="Monthly client audit"
-            disabled={isSubmitting}
-            className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-[#202a36] px-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-300 focus:ring-4 focus:ring-emerald-400/10 disabled:cursor-wait disabled:text-slate-400"
-          />
-        </div>
-        <div>
-          <label
-            className="block text-sm font-medium text-slate-300"
-            htmlFor="clientName"
-          >
-            Client
-          </label>
-          <input
-            id="clientName"
-            value={clientName}
-            onChange={(event) => setClientName(event.target.value)}
-            placeholder="Client name"
-            disabled={isSubmitting}
-            className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-[#202a36] px-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-300 focus:ring-4 focus:ring-emerald-400/10 disabled:cursor-wait disabled:text-slate-400"
-          />
-        </div>
-      </div>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_140px]">
-        <label className="flex items-center gap-3 rounded-lg border border-white/10 bg-[#202a36] px-3 py-2 text-sm text-slate-300">
-          <input
-            type="checkbox"
-            checked={includeSubpages}
-            onChange={(event) => setIncludeSubpages(event.target.checked)}
-            disabled={isSubmitting}
-            className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-400 disabled:cursor-wait"
-          />
-          <Layers3 className="h-4 w-4 text-cyan-300" />
-          Include subpages
-        </label>
-        <div>
-          <label className="sr-only" htmlFor="maxPages">
-            Max pages
-          </label>
-          <input
-            id="maxPages"
-            type="number"
-            min={1}
-            max={250}
-            value={maxPages}
-            onChange={(event) => setMaxPages(Number(event.target.value))}
-            disabled={isSubmitting}
-            className="h-10 w-full rounded-lg border border-white/10 bg-[#202a36] px-3 text-sm text-white outline-none transition focus:border-emerald-300 focus:ring-4 focus:ring-emerald-400/10 disabled:cursor-wait disabled:text-slate-400"
-          />
-        </div>
-      </div>
-
-      {isSubmitting ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-5 rounded-lg border border-emerald-300/25 bg-emerald-300/10 p-4 text-sm text-emerald-50"
+      <div className="flex flex-col gap-2 rounded-xl bg-white p-2 shadow-2xl shadow-black/25 sm:flex-row">
+        <input
+          id="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="clientwebsite.com"
+          disabled={isSubmitting}
+          autoFocus
+          required
+          className="h-12 min-w-0 flex-1 rounded-lg px-4 text-base text-[#1f2b38] outline-none placeholder:text-slate-400 disabled:cursor-wait"
+        />
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#F35A5D] px-6 text-sm font-semibold uppercase tracking-wider text-white transition hover:bg-[#c2393c] disabled:cursor-wait disabled:opacity-70"
         >
-          <div className="flex items-start gap-3">
-            <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-emerald-300" />
-            <div>
-              <p className="font-semibold">Creating website scan...</p>
-              <p className="mt-1 leading-6 text-emerald-100/80">
-                Saving the URL list to Postgres and preparing the report record.
-              </p>
-            </div>
-          </div>
-        </div>
-      ) : null}
+          {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSubmitting ? "Starting" : "Run review"}
+          {isSubmitting ? null : <ArrowRight className="h-4 w-4" />}
+        </button>
+      </div>
 
       <button
-        type="submit"
-        disabled={isSubmitting}
-        className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-600 disabled:text-slate-300"
+        type="button"
+        onClick={() => setShowOptions((value) => !value)}
+        className="mt-3 inline-flex items-center gap-1 text-sm text-white/70 transition hover:text-white"
       >
-        {isSubmitting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Play className="h-4 w-4" />
-        )}
-        {isSubmitting ? "Creating Scan..." : "Queue Scan"}
+        More options
+        <ChevronDown className={`h-4 w-4 transition ${showOptions ? "rotate-180" : ""}`} />
       </button>
 
-      {result ? (
-        <div className="mt-4 border-l-2 border-amber-300 bg-amber-300/10 p-3 text-sm text-amber-100">
-          {result.scan ? (
-            <p>
-              Scan {result.scan.id} queued for {result.scan.queuedUrlCount} URL
-              {result.scan.queuedUrlCount === 1 ? "" : "s"}.
-            </p>
-          ) : (
-            <p>{result.error ?? "Scan could not be queued."}</p>
-          )}
-          {result.setupRequired ? (
-            <p className="mt-2 text-amber-200">
-              Start Postgres and run the first migration before queueing scans.
-            </p>
-          ) : null}
-          {result.scan ? (
-            <Link
-              href={`/scans/${result.scan.id}`}
-              className="mt-3 inline-flex text-sm font-semibold text-amber-50 underline underline-offset-4"
-            >
-              View scan report
-            </Link>
-          ) : null}
+      {showOptions ? (
+        <div className="mt-3 grid gap-3 rounded-xl border border-white/15 bg-white/5 p-4 text-sm text-white/80">
+          <label className="grid gap-1">
+            Client name
+            <input
+              value={clientName}
+              onChange={(event) => setClientName(event.target.value)}
+              placeholder="Optional"
+              className="h-10 rounded-lg border border-white/15 bg-[#1f2b38] px-3 text-white outline-none placeholder:text-white/35 focus:border-[#F35A5D]"
+            />
+          </label>
+          <label className="grid gap-1">
+            More pages or sites (one per line)
+            <textarea
+              value={extraUrls}
+              onChange={(event) => setExtraUrls(event.target.value)}
+              placeholder={"clientwebsite.com/contact\nanothersite.com"}
+              className="min-h-20 rounded-lg border border-white/15 bg-[#1f2b38] px-3 py-2 text-white outline-none placeholder:text-white/35 focus:border-[#F35A5D]"
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={includeSubpages}
+              onChange={(event) => setIncludeSubpages(event.target.checked)}
+              className="h-4 w-4 accent-[#F35A5D]"
+            />
+            Also scan subpages
+          </label>
         </div>
+      ) : null}
+
+      {isSubmitting ? (
+        <p role="status" className="mt-3 text-sm text-white/80">
+          Starting the review. The report page opens next and fills in over about a minute.
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-3 rounded-lg border-l-4 border-[#F35A5D] bg-white/10 px-3 py-2 text-sm text-white">
+          {error}
+        </p>
       ) : null}
     </form>
   );

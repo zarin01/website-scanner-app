@@ -17,9 +17,13 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { MaintenanceReviewPanel } from "@/components/reports/maintenance-review-panel";
+import { ScanLoadingScreen } from "@/components/scans/scan-loading-screen";
 import { prisma } from "@/lib/db/prisma";
+import { withFindings } from "@/lib/storage/finding-archive";
 import { getMaintenanceReview } from "@/lib/reports/maintenance-review";
-import { getScreenshotUrls, getToolLinks } from "@/lib/reports/review-assets";
+import { getScreenshotUrls, getToolResults } from "@/lib/reports/review-assets";
+import { SectionHeading, ToolResultsPanel } from "@/components/reports/tool-results-panel";
+import { ReviewActions } from "@/components/reports/review-actions";
 import {
   getScanFailurePresentation,
   sanitizeScanFailureText,
@@ -200,7 +204,7 @@ export default async function ScanReportPage({
   params: Promise<{ scanId: string }>;
 }) {
   const { scanId } = await params;
-  const scan = await prisma.scan.findUnique({
+  const scan = withFindings(await prisma.scan.findUnique({
     where: { id: scanId },
     include: {
       project: {
@@ -215,7 +219,7 @@ export default async function ScanReportPage({
         orderBy: [{ category: "asc" }, { severity: "desc" }, { sortOrder: "asc" }],
       },
     },
-  });
+  }));
 
   if (!scan) {
     notFound();
@@ -306,100 +310,241 @@ export default async function ScanReportPage({
       error: url.error,
     }));
 
-  return (
-    <main className="min-h-screen bg-[#111820] text-slate-100">
-      {isProcessing ? <meta httpEquiv="refresh" content="5" /> : null}
-      <section className="border-b border-white/10 bg-[linear-gradient(180deg,#1a2330_0%,#111820_100%)]">
-        <div className="mx-auto w-full max-w-8xl px-4 py-6 sm:px-6 lg:px-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-400 transition hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            New scan
-          </Link>
-          <ReportHero
-            projectName={scan.project?.name ?? "Website scan"}
-            clientName={scan.project?.client?.name}
-            urlCount={scan.urls.length}
-            status={scan.status}
-            previewUrl={previewUrl}
-            previewEmbedStatus={previewEmbedStatus}
-            overallScore={overallScore}
-            attentionSummary={attentionSummary}
-            priorityFindings={priorityFindings}
-            findings={scan.findings}
-            clientDrivers={clientDrivers}
-            updateJustification={updateJustification}
-            isProcessing={isProcessing}
-            scannedUrls={scan.urls}
-            scanId={scan.id}
-            savedReports={savedReports}
-          />
-          <RatingOverviewPanel ratings={sectionRatings} />
-        </div>
-      </section>
+  if (isProcessing) {
+    const urlsDone = scan.urls.filter((url) => url.status === "COMPLETED" || url.status === "FAILED").length;
 
-      <section className="mx-auto w-full max-w-8xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="space-y-5">
-          {isProcessing ? (
-            <div className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 p-5 text-cyan-50">
-              <div className="flex items-start gap-3">
-                <Clock3 className="mt-0.5 h-5 w-5 animate-pulse text-cyan-300" />
-                <div>
-                  <h2 className="font-semibold">Scan is processing</h2>
-                  <p className="mt-1 text-sm leading-6 text-cyan-100/80">
-                    This page refreshes every 5 seconds while the scan is queued or
-                    running.
-                  </p>
-                </div>
+    return (
+      <ScanLoadingScreen
+        website={previewUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") || undefined}
+        phase={
+          scan.status === "QUEUED"
+            ? "starting"
+            : scan.urls.length > 0 && urlsDone === scan.urls.length
+              ? "writing"
+              : "checking"
+        }
+        startedAt={(scan.startedAt ?? scan.createdAt).toISOString()}
+        urlsDone={urlsDone}
+        urlsTotal={scan.urls.length}
+      />
+    );
+  }
+
+  const screenshots = getScreenshotUrls(scan.findings);
+  const siteName = previewUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") || "Website";
+  const findingCount = scan.findings.filter((finding) => finding.severity !== "INFO").length;
+
+  return (
+    <main className="min-h-screen bg-[#f5f7f7] text-[#333]">
+      <header className="bg-[linear-gradient(135deg,#304051_0%,#2b4a62_55%,#235873_100%)] text-white">
+        <div className="mx-auto w-full max-w-7xl px-6 pb-8 pt-6">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-white/60 transition hover:text-white">
+            <ArrowLeft className="h-4 w-4" />
+            New review
+          </Link>
+
+          <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex items-center gap-5">
+              <HeaderScore score={overallScore} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold uppercase tracking-widest text-[#F35A5D]">Maintenance review</div>
+                <h1 className="mt-1 break-words font-heading text-3xl font-bold sm:text-4xl">{siteName}</h1>
+                <p className="mt-1 text-sm text-white/60">
+                  {scan.project?.client?.name ? `${scan.project.client.name} · ` : ""}
+                  Scanned {formatDate(scan.createdAt)} · {findingCount} item{findingCount === 1 ? "" : "s"} to look at
+                </p>
               </div>
             </div>
-          ) : null}
+            <ReviewActions scanId={scan.id} />
+          </div>
 
-          <ScanFailurePanel failedUrls={failedUrls} scanStatus={scan.status} />
-
-          <MaintenanceReviewPanel
-            scanId={scan.id}
-            review={maintenanceReview}
-            isProcessing={isProcessing}
-            screenshots={getScreenshotUrls(scan.findings)}
-            toolLinks={getToolLinks(scan.findings, previewUrl)}
-          />
-
-          <WebsiteMetricsPanel metrics={websiteMetrics} />
-
-          <PlatformSnapshotCards snapshot={platformSnapshot} />
-
-          {scan.findings.length === 0 ? (
-            <div className="rounded-lg border border-white/10 bg-[#18212c] p-5">
-              <h2 className="font-semibold text-white">No findings yet</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-400">
-                The scan record exists, but no findings have been saved yet.
-              </p>
-            </div>
-          ) : (
-            orderedGroups.map(({ category, findings }) =>
-              category === "WEBSITE_UPDATES" ? (
-                <WebsiteUpdatesSection
-                  key={category}
-                  findings={findings}
-                  urlCount={scan.urls.length}
-                />
-              ) : (
-                <GenericFindingSection
-                  key={category}
-                  category={category}
-                  findings={findings}
-                  waveReportUrl={category === "ADA" ? waveReportUrl : null}
-                  waveTargetUrl={category === "ADA" ? previewUrl : null}
-                />
-              ),
-            )
-          )}
+          <ul className="mt-6 flex flex-wrap gap-2">
+            {[...sectionRatings]
+              .sort((first, second) => first.score - second.score)
+              .map((rating) => (
+                <li
+                  key={rating.category}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm"
+                >
+                  <span className={`h-2 w-2 rounded-full ${rating.score >= 85 ? "bg-[#DCECEB]" : rating.score >= 65 ? "bg-amber-300" : "bg-[#F35A5D]"}`} />
+                  {categoryLabels[rating.category]}
+                  <span className="font-semibold">{rating.score}</span>
+                </li>
+              ))}
+          </ul>
         </div>
-      </section>
+      </header>
+
+      <div className="mx-auto w-full max-w-7xl space-y-10 px-6 py-8">
+        <ScanFailurePanel failedUrls={failedUrls} scanStatus={scan.status} />
+        <ToolResultsPanel results={getToolResults(scan.findings, previewUrl)} />
+        <MaintenanceReviewPanel review={maintenanceReview} screenshots={screenshots} />
+        <LiveSitePreview previewUrl={previewUrl} embedStatus={previewEmbedStatus} screenshot={screenshots.desktop} />
+
+        <section>
+          <SectionHeading
+            eyebrow="Everything else"
+            title="Full scan details"
+            detail="Every check the app ran, grouped by area. Open a section to see the findings and fixes."
+          />
+          <div className="mt-4 overflow-hidden rounded-xl bg-[#304051] p-3 text-slate-100 sm:p-4">
+            <div className="space-y-3">
+              <DetailsSection title="Site metrics and platform" meta={`${websiteMetrics.length} metrics`}>
+                <div className="space-y-5">
+                  <WebsiteMetricsPanel metrics={websiteMetrics} />
+                  <PlatformSnapshotCards snapshot={platformSnapshot} />
+                </div>
+              </DetailsSection>
+              <DetailsSection title="Client brief and the case for updates" meta={`${priorityFindings.length} priority items`}>
+                <ReportHero
+                  projectName={scan.project?.name ?? "Website scan"}
+                  clientName={scan.project?.client?.name}
+                  urlCount={scan.urls.length}
+                  status={scan.status}
+                  previewUrl={previewUrl}
+                  previewEmbedStatus={previewEmbedStatus}
+                  overallScore={overallScore}
+                  attentionSummary={attentionSummary}
+                  priorityFindings={priorityFindings}
+                  findings={scan.findings}
+                  clientDrivers={clientDrivers}
+                  updateJustification={updateJustification}
+                  isProcessing={isProcessing}
+                  scannedUrls={scan.urls}
+                  scanId={scan.id}
+                  savedReports={savedReports}
+                />
+              </DetailsSection>
+              {orderedGroups.map(({ category, findings }) => {
+                const issues = findings.filter((finding) => finding.severity !== "INFO").length;
+                const rating = sectionRatings.find((item) => item.category === category);
+
+                return (
+                  <DetailsSection
+                    key={category}
+                    title={categoryLabels[category]}
+                    meta={`${rating ? `${rating.score}/100 · ` : ""}${issues} issue${issues === 1 ? "" : "s"}`}
+                  >
+                    {category === "WEBSITE_UPDATES" ? (
+                      <WebsiteUpdatesSection findings={findings} urlCount={scan.urls.length} />
+                    ) : (
+                      <GenericFindingSection
+                        category={category}
+                        findings={findings}
+                        waveReportUrl={category === "ADA" ? waveReportUrl : null}
+                        waveTargetUrl={category === "ADA" ? previewUrl : null}
+                      />
+                    )}
+                  </DetailsSection>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
+  );
+}
+
+function HeaderScore({ score }: { score: number }) {
+  const color = score >= 85 ? "#DCECEB" : score >= 65 ? "#fcd34d" : "#F35A5D";
+  const circumference = 2 * Math.PI * 34;
+
+  return (
+    <div className="relative h-20 w-20 shrink-0" title="Overall score">
+      <svg viewBox="0 0 80 80" className="h-20 w-20 -rotate-90">
+        <circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="7" />
+        <circle
+          cx="40"
+          cy="40"
+          r="34"
+          fill="none"
+          stroke={color}
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={`${(score / 100) * circumference} ${circumference}`}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-bold leading-none">{score}</span>
+        <span className="text-[10px] text-white/60">/ 100</span>
+      </div>
+    </div>
+  );
+}
+
+function DetailsSection({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-lg border border-white/10 bg-[#273647]">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 marker:hidden [&::-webkit-details-marker]:hidden">
+        <span className="font-heading text-base font-bold text-white">{title}</span>
+        <span className="flex shrink-0 items-center gap-3">
+          {meta ? <span className="text-xs text-white/60">{meta}</span> : null}
+          <ChevronDown className="h-4 w-4 text-white/60 transition group-open:rotate-180" />
+        </span>
+      </summary>
+      <div className="border-t border-white/10 p-4">{children}</div>
+    </details>
+  );
+}
+
+function LiveSitePreview({
+  previewUrl,
+  embedStatus,
+  screenshot,
+}: {
+  previewUrl: string;
+  embedStatus: PreviewEmbedStatus;
+  screenshot?: string;
+}) {
+  if (!previewUrl) {
+    return null;
+  }
+
+  return (
+    <section>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <SectionHeading eyebrow="Step 3" title="Live site" detail={previewUrl} />
+        <a
+          href={previewUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[#304051] transition hover:border-[#F35A5D]"
+        >
+          Open in a new tab
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </div>
+      <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex h-8 items-center gap-1.5 border-b border-slate-200 bg-slate-100 px-3">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#F35A5D]" />
+          <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#DCECEB]" />
+        </div>
+        {embedStatus.canEmbed ? (
+          <iframe
+            title="Live website preview"
+            src={previewUrl}
+            className="h-[560px] w-full bg-white"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            sandbox="allow-forms allow-popups allow-same-origin allow-scripts"
+          />
+        ) : (
+          <div className="relative">
+            {screenshot ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={screenshot} alt="Screenshot of the website" className="max-h-[560px] w-full object-cover object-top" />
+            ) : (
+              <div className="h-60 bg-slate-50" />
+            )}
+            <p className="absolute bottom-3 left-3 rounded-lg bg-[#304051]/90 px-3 py-2 text-xs text-white">
+              This site doesn&apos;t allow being shown inside other pages, so this is a screenshot from the scan.
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -448,11 +593,11 @@ function ReportHero({
 
   return (
     <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_460px]">
-      <div className="rounded-lg border border-white/10 bg-[#18212c] p-5 shadow-xl shadow-slate-950/20">
+      <div className="rounded-lg border border-white/10 bg-[#273647] p-5 shadow-xl shadow-slate-950/20">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-medium text-emerald-200">Scan Report</p>
+              <p className="text-sm font-medium text-[#F35A5D]">Scan Report</p>
               <div
                 className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}
               >
@@ -546,7 +691,7 @@ function ReportHero({
               {priorityFindings.map((finding) => (
                 <article
                   key={finding.id}
-                  className="rounded-lg border border-white/10 bg-[#202a36] p-4"
+                  className="rounded-lg border border-white/10 bg-[#304051] p-4"
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
@@ -590,7 +735,7 @@ function ReportHero({
               ))}
             </div>
           ) : (
-            <div className="mt-3 rounded-lg border border-white/10 bg-[#202a36] p-4 text-sm leading-6 text-slate-300">
+            <div className="mt-3 rounded-lg border border-white/10 bg-[#304051] p-4 text-sm leading-6 text-slate-300">
               {isProcessing
                 ? "The scan is still running. Major issues will appear here as findings are saved."
                 : "No high-priority issues were saved for this scan."}
@@ -632,7 +777,7 @@ function UrgentUpdatePreviewPanel({
     : "No urgent";
 
   return (
-    <details className="group mb-4 mt-3 max-w-4xl overflow-hidden rounded-lg border border-cyan-300/25 bg-[#17212c] text-slate-100 shadow-[0_0_34px_rgba(34,211,238,0.16)]">
+    <details className="group mb-4 mt-3 max-w-4xl overflow-hidden rounded-lg border border-cyan-300/25 bg-[#263445] text-slate-100 shadow-[0_0_34px_rgba(34,211,238,0.16)]">
       <summary className="grid cursor-pointer list-none gap-3 marker:hidden sm:grid-cols-[1fr_auto] sm:items-center [&::-webkit-details-marker]:hidden">
         <div className="flex min-w-0 items-stretch">
           <div className="w-1 shrink-0 animate-pulse bg-[linear-gradient(180deg,#22d3ee,#98c5b4,#d2d2d2)]" />
@@ -660,16 +805,16 @@ function UrgentUpdatePreviewPanel({
           <span className="inline-flex h-11 items-center rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.22)] transition group-open:bg-cyan-200">
             View Brief
           </span>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-[#202a36] text-cyan-100 shadow-sm">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-[#304051] text-cyan-100 shadow-sm">
             <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
           </span>
         </div>
       </summary>
 
-      <div className="border-t border-white/10 bg-[#111820]/70 p-4">
+      <div className="border-t border-white/10 bg-[#1f2b38]/70 p-4">
         {hasFindings ? (
           <div className="space-y-4">
-            <div className="grid gap-3 rounded-lg border border-white/10 bg-[#202a36] p-3 sm:grid-cols-3">
+            <div className="grid gap-3 rounded-lg border border-white/10 bg-[#304051] p-3 sm:grid-cols-3">
               <div>
                 <div className="text-[11px] font-semibold uppercase text-cyan-200/80">
                   Priority
@@ -705,7 +850,7 @@ function UrgentUpdatePreviewPanel({
                   <div className="grid h-10 w-10 place-items-center rounded-full bg-cyan-300 text-sm font-semibold text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.22)]">
                     {index + 1}
                   </div>
-                  <article className="rounded-lg border border-white/10 bg-[#18212c] p-4 shadow-sm">
+                  <article className="rounded-lg border border-white/10 bg-[#273647] p-4 shadow-sm">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <div className="text-[11px] font-semibold uppercase text-slate-400">
@@ -753,7 +898,7 @@ function UrgentUpdatePreviewPanel({
             </ol>
           </div>
         ) : (
-          <div className="rounded-lg border border-white/10 bg-[#202a36] p-4">
+          <div className="rounded-lg border border-white/10 bg-[#304051] p-4">
             <div className="text-sm font-semibold text-white">
               No urgent approval items found
             </div>
@@ -805,7 +950,7 @@ function ScanFailurePanel({
         {failedUrls.map((url) => (
           <div
             key={url.id}
-            className="rounded-lg border border-red-200/20 bg-[#202a36] p-4"
+            className="rounded-lg border border-red-200/20 bg-[#304051] p-4"
           >
             <div className="break-words text-sm font-semibold text-white">
               {url.url}
@@ -840,7 +985,7 @@ function ReportAccordion({
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {meta ? (
-            <span className="rounded-full border border-white/10 bg-[#202a36] px-2.5 py-1 text-xs font-semibold text-slate-300">
+            <span className="rounded-full border border-white/10 bg-[#304051] px-2.5 py-1 text-xs font-semibold text-slate-300">
               {meta}
             </span>
           ) : null}
@@ -899,7 +1044,7 @@ function UpdateJustificationPanel({
 
 function ScannedUrlsPanel({ urls }: { urls: ScannedUrlSummary[] }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-[#18212c] p-4">
+    <div className="rounded-lg border border-white/10 bg-[#273647] p-4">
       <h2 className="text-sm font-semibold text-white">Scanned URLs</h2>
       <div className="mt-4 space-y-3">
         {urls.map((url) => (
@@ -923,7 +1068,7 @@ function ScannedUrlsPanel({ urls }: { urls: ScannedUrlSummary[] }) {
 
 function ScanDepthPanel() {
   return (
-    <div className="rounded-lg border border-white/10 bg-[#18212c] p-4 text-sm leading-6 text-slate-400">
+    <div className="rounded-lg border border-white/10 bg-[#273647] p-4 text-sm leading-6 text-slate-400">
       <span className="font-semibold text-white">Current scan depth: </span>
       local baseline checks for website updates, conversion tracking, lead
       actions, AI opportunities, ADA markup, speed signals, SEO, trust signals,
@@ -946,7 +1091,7 @@ function WebsitePreviewPanel({
   }
 
   return (
-    <aside className="rounded-lg border border-white/10 bg-[#18212c] p-4 shadow-xl shadow-slate-950/20">
+    <aside className="rounded-lg border border-white/10 bg-[#273647] p-4 shadow-xl shadow-slate-950/20">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -1015,7 +1160,7 @@ function WebsitePreviewPanel({
             </div>
           )}
           {previewEmbedStatus.canEmbed && previewExamples.length > 0 ? (
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-white/20 bg-[#18212c]/95 p-3 shadow-lg shadow-slate-950/30">
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-white/20 bg-[#273647]/95 p-3 shadow-lg shadow-slate-950/30">
               <div className="text-xs font-semibold uppercase tracking-wide text-cyan-200">
                 Examples from this scan
               </div>
@@ -1043,63 +1188,6 @@ function WebsitePreviewPanel({
   );
 }
 
-function RatingOverviewPanel({ ratings }: { ratings: SectionRating[] }) {
-  if (ratings.length === 0) {
-    return null;
-  }
-
-  const sortedRatings = [...ratings].sort((first, second) => {
-    const scoreDifference = first.score - second.score;
-
-    if (scoreDifference !== 0) {
-      return scoreDifference;
-    }
-
-    return categoryOrder.indexOf(first.category) - categoryOrder.indexOf(second.category);
-  });
-  const issueCount = ratings.reduce((total, rating) => total + rating.findingCount, 0);
-
-  return (
-    <div className="mt-5 rounded-lg border border-white/10 bg-[#18212c] p-4">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            Report Ratings
-          </div>
-          <h2 className="mt-1 text-lg font-semibold text-white">
-            Scores by section, worst to best
-          </h2>
-        </div>
-        <div className="text-sm text-slate-400">
-          {issueCount} issue{issueCount === 1 ? "" : "s"} found
-        </div>
-      </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
-        {sortedRatings.map((rating) => (
-          <div
-            key={rating.category}
-            className="flex min-h-[156px] flex-col items-center justify-between rounded-lg border border-white/10 bg-slate-800/35 p-3 text-center"
-          >
-            <MiniScoreCircle score={rating.score} attention={rating.attention} />
-            <div className="mt-3">
-              <div className="text-sm font-semibold leading-5 text-white">
-                {categoryLabels[rating.category]}
-              </div>
-              <div
-                className={`mt-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${attentionConfig[rating.attention].classes}`}
-              >
-                {rating.findingCount > 0
-                  ? `${rating.findingCount} issue${rating.findingCount === 1 ? "" : "s"}`
-                  : "No issues"}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function SaveReportPanel({
   scanId,
   savedReports,
@@ -1113,8 +1201,8 @@ function SaveReportPanel({
     latest && previous ? latest.overallScore - previous.overallScore : null;
 
   return (
-    <div className="rounded-lg border border-emerald-300/20 bg-emerald-300/10 p-4">
-      <div className="flex items-center gap-2 text-sm font-semibold text-emerald-100">
+    <div className="rounded-lg border border-[#F35A5D]/30 bg-[#F35A5D]/10 p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold text-white">
         <Save className="h-4 w-4" />
         Save & PDF
       </div>
@@ -1127,7 +1215,7 @@ function SaveReportPanel({
         <form action={`/api/scans/${scanId}/reports`} method="post">
           <button
             type="submit"
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-300 px-3 text-sm font-semibold text-slate-950 transition hover:bg-emerald-200"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#F35A5D] px-3 text-sm font-semibold text-white transition hover:bg-[#c2393c]"
           >
             <Save className="h-4 w-4" />
             Save Report
@@ -1202,7 +1290,7 @@ function WebsiteMetricsPanel({ metrics }: { metrics: WebsiteMetric[] }) {
   }
 
   return (
-    <section className="rounded-lg border border-white/10 bg-[#18212c] p-4">
+    <section className="rounded-lg border border-white/10 bg-[#273647] p-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -1220,7 +1308,7 @@ function WebsiteMetricsPanel({ metrics }: { metrics: WebsiteMetric[] }) {
             className={`rounded-lg border p-3 ${
               metric.status
                 ? platformStatusStyles[metric.status]
-                : "border-white/10 bg-[#202a36] text-slate-100"
+                : "border-white/10 bg-[#304051] text-slate-100"
             }`}
           >
             <div className="text-xs font-semibold uppercase tracking-wide opacity-70">
@@ -1285,9 +1373,9 @@ function WebsiteUpdatesSection({
   const primaryAttention = getPrimaryAttention(findings);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-emerald-300/20 bg-[#18212c]">
+    <section className="overflow-hidden rounded-lg border border-emerald-300/20 bg-[#273647]">
       <SectionTopBand attention={primaryAttention} />
-      <div className="border-b border-white/10 bg-[#202a36] p-5">
+      <div className="border-b border-white/10 bg-[#304051] p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
@@ -1357,7 +1445,7 @@ function WebsiteUpdatesSection({
             />
           </div>
 
-          <div className="rounded-lg border border-white/10 bg-[#202a36] p-4">
+          <div className="rounded-lg border border-white/10 bg-[#304051] p-4">
             <h3 className="text-sm font-semibold text-white">Action Checklist</h3>
             <div className="mt-3 grid gap-2 md:grid-cols-2">
               {[
@@ -1453,9 +1541,9 @@ function GenericFindingSection({
   const primaryAttention = getPrimaryAttention(findings);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-white/10 bg-[#18212c]">
+    <section className="overflow-hidden rounded-lg border border-white/10 bg-[#273647]">
       <SectionTopBand attention={primaryAttention} />
-      <div className="border-b border-white/10 bg-[#202a36] p-5">
+      <div className="border-b border-white/10 bg-[#304051] p-5">
         <div className="grid gap-4 lg:grid-cols-[1fr_120px] lg:items-center">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -1483,7 +1571,7 @@ function GenericFindingSection({
           renderFinding={(finding) => (
             <article
               key={finding.id}
-              className="rounded-lg border border-white/10 bg-[#202a36] p-4"
+              className="rounded-lg border border-white/10 bg-[#304051] p-4"
             >
               <FindingHeader finding={finding} />
               <RecommendationBlocks finding={finding} />
@@ -1504,7 +1592,7 @@ function WaveReportPanel({
   targetUrl?: string | null;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-cyan-300/20 bg-[#202a36]">
+    <div className="overflow-hidden rounded-lg border border-cyan-300/20 bg-[#304051]">
       <div className="flex flex-col gap-3 border-b border-white/10 p-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
@@ -1594,7 +1682,7 @@ function ScoreRing({
         }}
         aria-label={`Section score ${score} percent`}
       >
-        <div className="grid h-full w-full place-items-center rounded-full bg-[#18212c] text-center">
+        <div className="grid h-full w-full place-items-center rounded-full bg-[#273647] text-center">
           <div>
             <div className="text-3xl font-semibold text-white">{score}</div>
             <div className="text-xs font-medium text-slate-400">/ 100</div>
@@ -1622,7 +1710,7 @@ function MiniScoreCircle({
       }}
       aria-label={`Section score ${score} percent`}
     >
-      <div className="grid h-full w-full place-items-center rounded-full bg-[#18212c] text-center">
+      <div className="grid h-full w-full place-items-center rounded-full bg-[#273647] text-center">
         <div>
           <div className="text-xl font-semibold text-white">{score}</div>
           <div className="text-[10px] font-medium text-slate-400">/ 100</div>
@@ -1686,7 +1774,7 @@ function UpdateFindingCard({ finding }: { finding: ReportFinding }) {
   const examples = getStringArrayFromEvidence(finding.evidence, "examples");
 
   return (
-    <article className="rounded-lg border border-white/10 bg-[#202a36] p-4">
+    <article className="rounded-lg border border-white/10 bg-[#304051] p-4">
       <FindingHeader finding={finding} />
       <div className="mt-4 grid gap-3 lg:grid-cols-[1fr_0.9fr]">
         <div className="space-y-3">
@@ -1728,7 +1816,7 @@ function MetricCard({
     LOW: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
     EMERALD: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
     CYAN: "border-cyan-300/20 bg-cyan-300/10 text-cyan-100",
-    SLATE: "border-white/10 bg-[#202a36] text-slate-100",
+    SLATE: "border-white/10 bg-[#304051] text-slate-100",
   };
 
   return (
@@ -1749,7 +1837,7 @@ function UpdateSummaryCard({
   items: string[];
 }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-[#202a36] p-4">
+    <div className="rounded-lg border border-white/10 bg-[#304051] p-4">
       <div className="flex items-center gap-2 text-sm font-semibold text-white">
         <span className="text-emerald-300">{icon}</span>
         {label}
@@ -1774,7 +1862,7 @@ function EvidencePanel({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-[#202a36] p-4">
+    <div className="rounded-lg border border-white/10 bg-[#304051] p-4">
       <h3 className="text-sm font-semibold text-white">{title}</h3>
       <div className="mt-3">{children}</div>
     </div>
@@ -1829,7 +1917,7 @@ function EvidenceDetails({ finding }: { finding: ReportFinding }) {
           {counts.slice(0, 6).map((count, index) => (
             <div
               key={`${count.label}-${count.value}-${index}`}
-              className="rounded-lg border border-white/10 bg-[#202a36] p-3"
+              className="rounded-lg border border-white/10 bg-[#304051] p-3"
             >
               <div className="text-lg font-semibold text-white">{count.value}</div>
               <div className="mt-1 text-xs leading-5 text-slate-400">{count.label}</div>
@@ -1856,7 +1944,7 @@ function EvidenceDetails({ finding }: { finding: ReportFinding }) {
           {examples.slice(0, 6).map((example, index) => (
             <code
               key={`${example}-${index}`}
-              className="block overflow-hidden text-ellipsis rounded-md border border-white/10 bg-[#111820] px-3 py-2 text-xs leading-5 text-cyan-100"
+              className="block overflow-hidden text-ellipsis rounded-md border border-white/10 bg-[#1f2b38] px-3 py-2 text-xs leading-5 text-cyan-100"
             >
               {example}
             </code>
@@ -2403,7 +2491,7 @@ function buildJustificationFactor({
       value > 0
         ? `${findings.length} related signal${findings.length === 1 ? "" : "s"} found. ${detail}`
         : `No strong signal found yet. ${detail}`,
-    classes: value > 0 ? classes : "border-white/10 bg-[#202a36] text-slate-300",
+    classes: value > 0 ? classes : "border-white/10 bg-[#304051] text-slate-300",
   };
 }
 

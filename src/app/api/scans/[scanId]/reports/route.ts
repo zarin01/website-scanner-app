@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { withFindings } from "@/lib/storage/finding-archive";
 import { buildReportSnapshot } from "@/lib/reports/snapshot";
 
 export const runtime = "nodejs";
@@ -8,7 +9,7 @@ export async function POST(
   { params }: { params: Promise<{ scanId: string }> },
 ) {
   const { scanId } = await params;
-  const scan = await prisma.scan.findUnique({
+  const scan = withFindings(await prisma.scan.findUnique({
     where: { id: scanId },
     include: {
       project: {
@@ -23,7 +24,7 @@ export async function POST(
         orderBy: [{ category: "asc" }, { severity: "desc" }, { sortOrder: "asc" }],
       },
     },
-  });
+  }));
 
   if (!scan) {
     return Response.json({ error: "Scan not found." }, { status: 404 });

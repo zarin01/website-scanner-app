@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
+import { withFindings } from "@/lib/storage/finding-archive";
 import { getMaintenanceReview, type ReviewStatus } from "@/lib/reports/maintenance-review";
-import { getScreenshotUrls, getToolLinks } from "@/lib/reports/review-assets";
+import { getScreenshotUrls, getToolLinks, getToolResults } from "@/lib/reports/review-assets";
 import { buildReportSnapshot } from "@/lib/reports/snapshot";
 
 export const dynamic = "force-dynamic";
@@ -24,14 +25,14 @@ const severityStyles: Record<string, string> = {
 /** Print-friendly report. The PDF export renders this page with a headless browser. */
 export default async function PrintReportPage({ params }: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await params;
-  const scan = await prisma.scan.findUnique({
+  const scan = withFindings(await prisma.scan.findUnique({
     where: { id: scanId },
     include: {
       project: { include: { client: true } },
       urls: { orderBy: { createdAt: "asc" } },
       findings: { orderBy: [{ category: "asc" }, { severity: "desc" }, { sortOrder: "asc" }] },
     },
-  });
+  }));
 
   if (!scan) {
     notFound();
@@ -43,15 +44,16 @@ export default async function PrintReportPage({ params }: { params: Promise<{ sc
   const website = scan.urls[0]?.finalUrl ?? snapshot.website;
   const metrics = getHeadlineMetrics(scan.findings);
   const toolLinks = getToolLinks(scan.findings, website);
+  const toolResults = getToolResults(scan.findings, website);
 
   return (
     <main className="min-h-screen bg-white px-10 py-8 text-[13px] leading-relaxed text-slate-800 print:px-0 print:py-0">
       <style>{`@page { size: Letter; margin: 0.55in; } body { background: #fff; color: #1e293b; } .avoid-break { break-inside: avoid; }`}</style>
 
-      <header className="flex items-start justify-between border-b-2 border-emerald-600 pb-4">
+      <header className="flex items-start justify-between border-b-2 border-[#F35A5D] pb-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-emerald-700">Website Maintenance Review</div>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">{website}</h1>
+          <div className="text-xs font-semibold uppercase tracking-widest text-[#c2393c]">Website Maintenance Review</div>
+          <h1 className="mt-1 text-2xl font-bold text-[#304051]">{website}</h1>
           <div className="mt-1 text-slate-500">
             {snapshot.client ? `${snapshot.client} · ` : ""}
             Scanned {new Date(snapshot.scannedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
@@ -62,6 +64,50 @@ export default async function PrintReportPage({ params }: { params: Promise<{ sc
           <div className="text-xs uppercase tracking-wide text-slate-500">Overall score / 100</div>
         </div>
       </header>
+
+      <section className="avoid-break mt-5">
+        <h2 className="text-lg font-bold text-[#304051]">Tool results</h2>
+        <div className="mt-2 grid grid-cols-3 gap-3">
+          {toolResults.map((result) => (
+            <div key={result.tool} className="rounded-lg border border-slate-200 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-bold text-[#304051]">{result.tool}</div>
+                  <div className="text-xs text-slate-500">{result.area}</div>
+                </div>
+                {result.headline ? (
+                  <div className="text-right">
+                    <div className="text-2xl font-bold text-slate-900">{result.headline.value}</div>
+                    <div className="text-[10px] uppercase tracking-wide text-slate-500">{result.headline.label}</div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">Not connected</div>
+                )}
+              </div>
+              {result.stats.length > 0 ? (
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                  {result.stats.map((stat) => (
+                    <div key={stat.label} className="flex justify-between gap-2 border-b border-slate-100">
+                      <dt className="text-slate-500">{stat.label}</dt>
+                      <dd className="font-semibold text-slate-900">{stat.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {result.items.length > 0 ? (
+                <ul className="mt-2 list-disc pl-4 text-xs text-slate-700">
+                  {result.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {result.connected ? null : (
+                <p className="mt-2 text-xs text-slate-500">Run in {result.tool}: {result.href}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
 
       {metrics.length > 0 ? (
         <section className="avoid-break mt-5 grid grid-cols-4 gap-3">

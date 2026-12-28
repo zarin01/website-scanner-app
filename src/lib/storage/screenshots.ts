@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 // Screenshots live on local disk. On a host without a persistent disk they
@@ -22,6 +22,14 @@ export async function readScreenshot(key: string) {
     return await readFile(resolveKey(key));
   } catch {
     return null;
+  }
+}
+
+export async function deleteScanScreenshots(scanId: string) {
+  const folder = safeSegment(scanId);
+
+  if (folder) {
+    await rm(path.join(SCREENSHOT_ROOT, folder), { recursive: true, force: true });
   }
 }
 

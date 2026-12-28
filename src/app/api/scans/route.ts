@@ -1,5 +1,6 @@
 import { createScanRequest, SetupRequiredError } from "@/lib/scanners/service";
 import { scanRequestSchema } from "@/lib/validation/scan";
+import { applyRetentionPolicy } from "@/lib/storage/delete-scans";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
 
   try {
     const scan = await createScanRequest(parsed.data);
+    applyRetentionPolicy().catch((error) => console.error("Review cleanup failed.", error));
 
     return Response.json({ scan }, { status: 202 });
   } catch (error) {

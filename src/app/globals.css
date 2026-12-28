@@ -1,14 +1,21 @@
 @import "tailwindcss";
 
+/* Brand palette from the Steck Insights site. */
 :root {
-  --background: #111820;
+  --background: #1f2b38;
   --foreground: #f8fafc;
+  --brand-navy: #304051;
+  --brand-blue: #235873;
+  --brand-coral: #f35a5d;
+  --brand-coral-dark: #c2393c;
+  --brand-mint: #dceceb;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-dm-sans);
+  --font-heading: var(--font-lato);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -17,7 +24,13 @@ body {
   color: var(--foreground);
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-lato), sans-serif;
+}
+
 ::selection {
-  background: rgba(52, 211, 153, 0.35);
+  background: rgba(243, 90, 93, 0.35);
   color: #ffffff;
 }

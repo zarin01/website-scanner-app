@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { chromium } from "playwright";
 import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
 import type { ScannerAdapter, ScannerFinding } from "@/lib/scanners/types";
@@ -23,7 +25,10 @@ export const lighthouseScanner: ScannerAdapter = {
   name: "lighthouse",
   async run({ url }) {
     const chrome = await launch({
-      chromeFlags: ["--headless", "--no-sandbox", "--disable-gpu"],
+      // Use the Chromium that Playwright installs, so hosts without Chrome
+      // (like Render) can still run Lighthouse. CHROME_PATH overrides it.
+      chromePath: process.env.CHROME_PATH || getPlaywrightChromiumPath(),
+      chromeFlags: ["--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
     });
 
     try {
@@ -226,4 +231,13 @@ function stripMarkdown(value: string) {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function getPlaywrightChromiumPath() {
+  try {
+    const path = chromium.executablePath();
+    return existsSync(path) ? path : undefined;
+  } catch {
+    return undefined;
+  }
 }
