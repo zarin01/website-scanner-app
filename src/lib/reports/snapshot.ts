@@ -1,3 +1,5 @@
+import { getSectionScore } from "@/lib/reports/section-score";
+
 const categoryLabels = {
   WEBSITE_UPDATES: "Needed Website Updates",
   FUNCTIONALITY: "Core Functionality",
@@ -122,25 +124,6 @@ export function buildReportSnapshot(scan: SnapshotScan, savedAt = new Date()) {
   };
 }
 
-function getSectionScore(findings: SnapshotScan["findings"]) {
-  const penalty = findings.reduce((total, finding) => {
-    return total + severityWeight(finding.severity);
-  }, 0);
-
-  return Math.max(0, Math.min(100, 100 - penalty));
-}
-
-function severityWeight(severity: SeverityKey) {
-  const weights = {
-    CRITICAL: 35,
-    HIGH: 25,
-    MEDIUM: 14,
-    LOW: 7,
-    INFO: 0,
-  };
-
-  return weights[severity];
-}
 
 function getEvidenceCounts(evidence: unknown) {
   if (!isRecord(evidence) || !Array.isArray(evidence.counts)) {

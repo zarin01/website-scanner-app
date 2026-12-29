@@ -1,4 +1,11 @@
-type FindingLike = { title: string; source: string; evidence: unknown };
+type FindingLike = {
+  title: string;
+  source: string;
+  evidence: unknown;
+  description?: string;
+  severity?: string;
+  recommendation?: string | null;
+};
 
 export function getScreenshotUrls(findings: FindingLike[]) {
   const browser = findings.find((finding) => finding.title === "Browser review snapshot");
@@ -51,7 +58,7 @@ export type ToolResult = {
 export function getToolResults(findings: FindingLike[], website: string): ToolResult[] {
   const encoded = encodeURIComponent(website);
 
-  return [getGtmetrixResult(findings), getWaveResult(findings, encoded), getSearchAtlasResult()];
+  return [getGtmetrixResult(findings), getWaveResult(findings, encoded), getSearchAtlasResult(findings)];
 }
 
 function getGtmetrixResult(findings: FindingLike[]): ToolResult {
@@ -147,15 +154,55 @@ function getWaveResult(findings: FindingLike[], encoded: string): ToolResult {
   };
 }
 
-function getSearchAtlasResult(): ToolResult {
-  return {
-    tool: "Search Atlas",
+function getSearchAtlasResult(findings: FindingLike[]): ToolResult {
+  const finding = findings.find((item) => item.source === "search-atlas" && item.title === "Search Atlas SEO metrics");
+  const evidence = isRecord(finding?.evidence) ? finding.evidence : null;
+  const base = {
+    tool: "Search Atlas" as const,
     area: "SEO",
-    connected: false,
-    stats: [],
-    items: [],
     href: "https://dashboard.searchatlas.com/",
     linkLabel: "Open Search Atlas",
-    setupNote: "Needs a Search Atlas API key to show results here. Until then, run the site audit in Search Atlas.",
+  };
+
+  if (!finding || !evidence) {
+    const problem = findings.find(
+      (item) => item.source === "search-atlas" && /did not complete|rejected/.test(item.title),
+    );
+
+    return {
+      ...base,
+      connected: false,
+      stats: [],
+      items: [],
+      setupNote: problem
+        ? `${problem.title}: ${problem.description}`
+        : "Needs a Search Atlas API key to show results here. Until then, run the site audit in Search Atlas.",
+    };
+  }
+
+  const num = (key: string) => (typeof evidence[key] === "number" ? (evidence[key] as number) : undefined);
+  const show = (key: string, suffix = "") => {
+    const value = num(key);
+    return value === undefined ? "–" : `${Math.round(value).toLocaleString("en-US")}${suffix}`;
+  };
+  const authority = num("domain_authority");
+  const stats = [
+    { label: "Domain authority", value: show("domain_authority", "/100") },
+    { label: "Ranking keywords", value: show("organic_keywords") },
+    { label: "Organic visits / month", value: show("organic_traffic") },
+    { label: "Referring domains", value: show("referring_domains") },
+    { label: "Technical score", value: show("technical_score") },
+    { label: "Content score", value: show("content_score") },
+  ].filter((stat) => stat.value !== "–");
+
+  return {
+    ...base,
+    connected: true,
+    headline:
+      authority !== undefined
+        ? { value: String(authority), label: "Domain authority", tone: authority >= 40 ? "good" : authority >= 20 ? "warn" : "bad" }
+        : undefined,
+    stats,
+    items: finding.severity !== "INFO" && finding.recommendation ? [finding.recommendation] : [],
   };
 }

@@ -1,3 +1,4 @@
+import { getSectionScore, severityWeight } from "@/lib/reports/section-score";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -2547,25 +2548,6 @@ function getPublicAccessibilityContext(findings: ReportFinding[]) {
   return { label, level };
 }
 
-function getSectionScore(findings: ReportFinding[]) {
-  const penalty = findings.reduce((total, finding) => {
-    return total + severityWeight(finding.severity);
-  }, 0);
-
-  return Math.max(0, Math.min(100, 100 - penalty));
-}
-
-function severityWeight(severity: ReportFinding["severity"]) {
-  const weights = {
-    CRITICAL: 35,
-    HIGH: 25,
-    MEDIUM: 14,
-    LOW: 7,
-    INFO: 0,
-  };
-
-  return weights[severity];
-}
 
 function getCategoryContext(category: keyof typeof categoryLabels) {
   const contexts = {

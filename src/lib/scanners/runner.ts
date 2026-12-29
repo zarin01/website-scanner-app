@@ -8,6 +8,7 @@ import { browserReviewScanner } from "@/lib/scanners/adapters/browser-review";
 import { functionalityScanner } from "@/lib/scanners/adapters/functionality";
 import { gtmetrixScanner } from "@/lib/scanners/adapters/gtmetrix";
 import { lighthouseScanner } from "@/lib/scanners/adapters/lighthouse";
+import { searchAtlasScanner } from "@/lib/scanners/adapters/search-atlas";
 import { persuasionScanner } from "@/lib/scanners/adapters/persuasion";
 import { reputationScanner } from "@/lib/scanners/adapters/reputation";
 import { technicalScanner } from "@/lib/scanners/adapters/technical";
@@ -75,6 +76,7 @@ export async function processScan(scanId: string) {
         gtmetrixScanner,
         browserReviewScanner,
         reputationScanner,
+        searchAtlasScanner,
       ];
       // The two scanners that open a browser run one after the other, so a
       // small server (Render's free plan has 512 MB) never runs two at once.
