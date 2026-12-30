@@ -38,11 +38,11 @@ export const searchAtlasScanner: ScannerAdapter = {
 
     const domain = new URL(url).hostname.replace(/^www\./, "");
     const [metricsResult, pillarsResult] = await Promise.allSettled([
-      call<UrlMetrics[]>(key, "https://keyword.searchatlas.com/api/v1/bulk-url-metrics/", {
+      call<unknown>(key, "https://keyword.searchatlas.com/api/v1/bulk-url-metrics/", {
         method: "POST",
         body: JSON.stringify({ urls: [domain], include_location: false }),
       }),
-      call<PillarScores>(
+      call<unknown>(
         key,
         `https://sa.searchatlas.com/api/site-auditor/holistic-pillars-scores/?domain=${encodeURIComponent(domain)}`,
         { method: "GET" },
@@ -68,15 +68,34 @@ export const searchAtlasScanner: ScannerAdapter = {
       ];
     }
 
-    const metrics = metricsResult.status === "fulfilled" ? (metricsResult.value?.[0] ?? null) : null;
-    const pillars = pillarsResult.status === "fulfilled" ? pillarsResult.value : null;
+    const rawMetrics = metricsResult.status === "fulfilled" ? metricsResult.value : null;
+    const rawPillars = pillarsResult.status === "fulfilled" ? pillarsResult.value : null;
+    const metrics = normalizeMetrics(rawMetrics, domain);
+    const pillars = normalizePillars(rawPillars);
+    // What Search Atlas actually sent back (field names and status only), so a
+    // shape change shows up in the report instead of a silent empty card.
+    const responseInfo = {
+      metrics: describeResponse(metricsResult),
+      pillars: describeResponse(pillarsResult),
+    };
 
-    if (!metrics && !hasPillars(pillars)) {
+    if (!hasMetrics(metrics) && !hasPillars(pillars)) {
       const reason = [metricsResult, pillarsResult]
         .map((result) => (result.status === "rejected" ? String((result.reason as Error).message) : null))
         .filter(Boolean)
         .join("; ");
-      throw new Error(`Search Atlas returned no data for ${domain}${reason ? `: ${reason}` : ""}`);
+      return [
+        {
+          category: "SEO",
+          severity: "INFO",
+          title: "Search Atlas had no numbers",
+          description: `Search Atlas answered but sent no SEO numbers for ${domain}. ${reason} Replies: ${JSON.stringify(responseInfo)}`.slice(0, 900),
+          impact: "The Search Atlas card stays empty for this scan.",
+          recommendation: "Check the domain in Search Atlas; new or very small sites may have no data yet.",
+          evidence: { provider: "Search Atlas", domain, responseInfo },
+          source: SOURCE,
+        },
+      ];
     }
 
     const authority = metrics?.domain_authority ?? null;
@@ -111,6 +130,7 @@ export const searchAtlasScanner: ScannerAdapter = {
         content_score: pillars?.content_score ?? null,
         authority_score: pillars?.authority_score ?? null,
         ux_signal_score: pillars?.ux_signal_score ?? null,
+        responseInfo,
       },
       source: SOURCE,
     };
@@ -144,4 +164,76 @@ async function call<T>(key: string, url: string, init: RequestInit): Promise<T> 
   }
 
   return (await response.json()) as T;
+}
+
+function hasMetrics(metrics: UrlMetrics | null) {
+  return Boolean(
+    metrics &&
+      [metrics.domain_authority, metrics.organic_traffic, metrics.organic_keywords, metrics.referring_domains].some(
+        (value) => typeof value === "number",
+      ),
+  );
+}
+
+const METRIC_ALIASES: Record<keyof UrlMetrics, string[]> = {
+  domain_authority: ["domain_authority", "domainAuthority", "domain_power", "dp", "da", "domain_rating", "dr"],
+  page_authority: ["page_authority", "pageAuthority", "pa"],
+  organic_traffic: ["organic_traffic", "organicTraffic", "traffic", "estimated_traffic"],
+  organic_keywords: ["organic_keywords", "organicKeywords", "keywords", "keywords_count", "total_keywords"],
+  referring_domains: ["referring_domains", "referringDomains", "refdomains", "ref_domains"],
+  traffic_value: ["traffic_value", "trafficValue", "traffic_cost"],
+};
+
+// The docs say an array of metric objects; also accept the usual wrappers
+// ({results: [...]}, {data: [...]}, or an object keyed by domain).
+function normalizeMetrics(raw: unknown, domain: string): UrlMetrics | null {
+  const row = pickRow(raw, domain);
+  if (!row) return null;
+  const result: UrlMetrics = {};
+  for (const [field, aliases] of Object.entries(METRIC_ALIASES) as [keyof UrlMetrics, string[]][]) {
+    result[field] = firstNumber(row, aliases);
+  }
+  return result;
+}
+
+function normalizePillars(raw: unknown): PillarScores | null {
+  const row = pickRow(raw, "");
+  if (!row) return null;
+  return {
+    technical_score: firstNumber(row, ["technical_score", "technical"]) ?? undefined,
+    content_score: firstNumber(row, ["content_score", "content"]) ?? undefined,
+    authority_score: firstNumber(row, ["authority_score", "authority"]) ?? undefined,
+    ux_signal_score: firstNumber(row, ["ux_signal_score", "ux_signal", "ux"]) ?? undefined,
+  };
+}
+
+function pickRow(raw: unknown, domain: string): Record<string, unknown> | null {
+  if (Array.isArray(raw)) return pickRow(raw[0], domain);
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  for (const key of ["results", "data", "items", "metrics"]) {
+    if (key in record && record[key] && typeof record[key] === "object") return pickRow(record[key], domain);
+  }
+  if (domain && record[domain] && typeof record[domain] === "object") return pickRow(record[domain], domain);
+  const metricsBlock = record.metrics;
+  return metricsBlock && typeof metricsBlock === "object" ? { ...record, ...(metricsBlock as object) } : record;
+}
+
+function firstNumber(row: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
+  }
+  return null;
+}
+
+function describeResponse(result: PromiseSettledResult<unknown>) {
+  if (result.status === "rejected") return { error: String((result.reason as Error)?.message ?? result.reason).slice(0, 160) };
+  const value = result.value;
+  const sample = Array.isArray(value) ? value[0] : value;
+  return {
+    type: Array.isArray(value) ? `array(${value.length})` : typeof value,
+    fields: sample && typeof sample === "object" ? Object.keys(sample as object).slice(0, 25) : [],
+  };
 }

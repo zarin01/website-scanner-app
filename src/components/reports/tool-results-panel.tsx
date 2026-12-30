@@ -37,7 +37,9 @@ export function ToolResultsPanel({ results }: { results: ToolResult[] }) {
                     <div className="mt-1 text-xs text-slate-500">{result.headline.label}</div>
                   </div>
                 ) : (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">Not connected</span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
+                    {result.connected ? "Connected" : "Not connected"}
+                  </span>
                 )}
               </header>
 

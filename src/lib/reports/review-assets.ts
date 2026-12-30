@@ -73,7 +73,7 @@ function getGtmetrixResult(findings: FindingLike[]): ToolResult {
       area: "Site speed",
       connected: false,
       stats: [],
-      items: failed ? ["The GTmetrix test did not finish for this scan."] : [],
+      items: failed ? [`The GTmetrix test did not finish for this scan. ${failed.description?.split("Details: ")[1] ?? ""}`.trim()] : [],
       href: "https://gtmetrix.com/",
       linkLabel: "Run on gtmetrix.com",
       setupNote: failed ? undefined : "Add GTMETRIX_API_KEY to show GTmetrix results here.",
@@ -166,7 +166,7 @@ function getSearchAtlasResult(findings: FindingLike[]): ToolResult {
 
   if (!finding || !evidence) {
     const problem = findings.find(
-      (item) => item.source === "search-atlas" && /did not complete|rejected/.test(item.title),
+      (item) => item.source === "search-atlas" && /did not complete|rejected|no numbers/.test(item.title),
     );
 
     return {

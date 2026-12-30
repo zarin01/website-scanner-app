@@ -116,7 +116,7 @@ export async function processScan(scanId: string) {
             category: "TECHNICAL",
             severity: "MEDIUM",
             title: `${scannerName} did not complete`,
-            description: failure.message,
+            description: `${failure.message} Details: ${redactSecrets(failure.technicalMessage).slice(0, 300)}`,
             impact: failure.impact,
             recommendation: failure.recommendation,
             evidence: {
@@ -286,4 +286,12 @@ function normalizeFindingSeverity(severity: string) {
   return severities.includes(severity as (typeof severities)[number])
     ? (severity as (typeof severities)[number])
     : FindingSeverity.INFO;
+}
+
+// Error text is shown in the report, so strip any API key that might be in it.
+function redactSecrets(text: string) {
+  return ["GTMETRIX_API_KEY", "WAVE_API_KEY", "PAGESPEED_API_KEY", "SEARCH_ATLAS_API_KEY", "ANTHROPIC_API_KEY"]
+    .map((name) => process.env[name])
+    .filter((value): value is string => Boolean(value && value.length > 6))
+    .reduce((result, secret) => result.split(secret).join("[key]"), text);
 }
